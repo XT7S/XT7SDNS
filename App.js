@@ -31,7 +31,32 @@ const { DnsVpn } = NativeModules;
 const CHANNEL_URL = 'https://t.me/AbrinoDNS';
 // لینک اسم بالای صفحه (هر لینکی خواستی اینجا بذار)
 const BRAND_URL = 'https://t.me/AbrinoDNS';
-const VERSION = '1.3';
+const VERSION = '1.4';
+
+// PUBG sensitivity starting points (scope order below)
+const SCOPES = ['No scope', 'Red dot', '2x', '3x', '4x', '6x', '8x'];
+const PUBG_BASE = {
+  cam: [100, 55, 40, 30, 25, 18, 12],
+  ads: [90, 50, 38, 28, 22, 16, 10],
+  gyro: [300, 260, 210, 170, 140, 110, 80],
+};
+const PUBG_MULT = { precise: 0.8, balanced: 1, fast: 1.25 };
+const makePubg = (name) => {
+  const m = PUBG_MULT[name] || 1;
+  const sc = (arr, max) => arr.map((v) => Math.max(1, Math.min(max, Math.round(v * m))));
+  return { preset: name, cam: sc(PUBG_BASE.cam, 300), ads: sc(PUBG_BASE.ads, 300), gyro: sc(PUBG_BASE.gyro, 400) };
+};
+
+// glass-break effect (shards + cracks) played when the connection turns on
+const SHARDS = Array.from({ length: 14 }, (_, i) => ({
+  a: i * (360 / 14) + (i % 2 ? 7 : -5),
+  d: 34 + (i % 3) * 9,
+  w: 10 + (i % 4) * 4,
+  h: 14 + (i % 3) * 6,
+  s: (i % 2 ? 1 : -1) * (140 + i * 13),
+  c: i % 2 ? 'rgba(214,255,240,0.75)' : 'rgba(120,255,210,0.65)',
+}));
+const CRACKS = [0, 45, 90, 135, 180, 225, 270, 315].map((a, i) => ({ a: a + (i % 2 ? 6 : -4), len: 52 + (i % 3) * 10 }));
 
 /* ------------------------------------------------------------------ */
 /*  Colors                                                             */
@@ -64,9 +89,9 @@ const useTheme = () => useContext(ThemeCtx);
 /*  Data                                                               */
 /* ------------------------------------------------------------------ */
 const DNS_LIST = [
-  { id: 'google', name: 'Google', v4: ['8.8.8.8', '8.8.4.4'], v6: ['2001:4860:4860::8888', '2001:4860:4860::8844'] },
-  { id: 'cloudflare', name: 'Cloudflare', v4: ['1.1.1.1', '1.0.0.1'], v6: ['2606:4700:4700::1111', '2606:4700:4700::1001'] },
-  { id: 'quad9', name: 'Quad9', v4: ['9.9.9.9', '149.112.112.112'], v6: ['2620:fe::fe', '2620:fe::9'] },
+  { id: 'google', name: 'Google', dot: 'dns.google', v4: ['8.8.8.8', '8.8.4.4'], v6: ['2001:4860:4860::8888', '2001:4860:4860::8844'] },
+  { id: 'cloudflare', name: 'Cloudflare', dot: 'one.one.one.one', v4: ['1.1.1.1', '1.0.0.1'], v6: ['2606:4700:4700::1111', '2606:4700:4700::1001'] },
+  { id: 'quad9', name: 'Quad9', dot: 'dns.quad9.net', v4: ['9.9.9.9', '149.112.112.112'], v6: ['2620:fe::fe', '2620:fe::9'] },
   { id: 'opendns', name: 'OpenDNS', v4: ['208.67.222.222', '208.67.220.220'], v6: ['2620:119:35::35', '2620:119:53::53'] },
   { id: 'shecan', name: 'شکن', v4: ['178.22.122.100', '185.51.200.2'], v6: [] },
   { id: 'electro', name: 'الکترو', v4: ['78.157.42.100', '78.157.42.101'], v6: [] },
@@ -163,6 +188,38 @@ const T = {
     scanTitle: 'اسکن QR',
     scanHint: 'QR کانفیگ را داخل کادر بگیر',
     vpnNoNative: 'این پروتکل هنوز در ماژول نیتیو APK نیست. ماژول را آپدیت کن.',
+    dnsSec: 'انتخاب DNS',
+    modeAuto: 'خودکار',
+    modeChoose: 'انتخاب دستی',
+    autoHint: 'بهترین DNS برای بازی انتخاب‌شده خودش پیدا می‌شود.',
+    chooseHint: 'یک DNS را انتخاب کن و پاور را بزن. اگه وصل باشی، همان لحظه عوض می‌شود.',
+    testAll: 'تست پینگ همه',
+    testing: 'در حال تست...',
+    shizuku: 'اتصال سریع با Shizuku',
+    shizukuSub: 'بدون VPN، Private DNS گوشی را عوض می‌کند (فقط برای DNSهای دارای DoT).',
+    shizukuNo: 'ماژول Shizuku در APK نیست؛ با VPN وصل شد.',
+    shizukuFail: 'Shizuku آماده نیست؛ با VPN وصل شد.',
+    importWg: 'ایمپورت فایل وایرگارد',
+    importWgSub: 'فایل .conf را انتخاب کن',
+    pubgTitle: 'تنظیمات پابجی',
+    pubgSub: 'حساسیت و نکته‌های هدشات',
+    pubgPreset: 'حالت',
+    pPrecise: 'دقیق',
+    pBalanced: 'متعادل',
+    pFast: 'سریع',
+    pCam: 'دوربین',
+    pAds: 'ADS',
+    pGyro: 'ژیروسکوپ',
+    pShare: 'اشتراک‌گذاری تنظیمات',
+    pNote: 'این‌ها عدد شروع هستند، نه عدد جادویی. بسته به گوشی و دستت کم‌وزیاد کن و در Training تست کن.',
+    pTipsHead: 'نکته‌های هدشات',
+    pTips: [
+      'قبل از شلیک ADS کن و نشانه را روی سطح سر نگه دار.',
+      'کنترل ۴ انگشتی (claw) هم دقت و هم سرعت بیشتری می‌دهد.',
+      'در Training Mode حساسیت را عوض کن و روی هدف ثابت تست کن.',
+      'گرافیک Smooth با فریم بالا حرکت نشانه را روان‌تر می‌کند.',
+      'قبل از بازی DNS و پینگ را چک کن؛ لگ باعث خطای نشانه‌گیری می‌شود.',
+    ],
   },
   en: {
     settings: 'Settings',
@@ -239,6 +296,38 @@ const T = {
     scanTitle: 'Scan QR',
     scanHint: 'Point the camera at the config QR',
     vpnNoNative: 'This protocol is not in the APK native module yet. Update the module.',
+    dnsSec: 'DNS selection',
+    modeAuto: 'Auto',
+    modeChoose: 'Choose',
+    autoHint: 'The best DNS for the selected game is found automatically.',
+    chooseHint: 'Pick a DNS and press power. If connected, it switches right away.',
+    testAll: 'Ping all',
+    testing: 'Testing...',
+    shizuku: 'Quick connect with Shizuku',
+    shizukuSub: 'Changes the phone Private DNS without a VPN (only DNS servers with DoT).',
+    shizukuNo: 'Shizuku module is not in the APK; connected with VPN.',
+    shizukuFail: 'Shizuku is not ready; connected with VPN.',
+    importWg: 'Import WireGuard file',
+    importWgSub: 'Choose a .conf file',
+    pubgTitle: 'PUBG settings',
+    pubgSub: 'Sensitivity and headshot tips',
+    pubgPreset: 'Preset',
+    pPrecise: 'Precise',
+    pBalanced: 'Balanced',
+    pFast: 'Fast',
+    pCam: 'Camera',
+    pAds: 'ADS',
+    pGyro: 'Gyroscope',
+    pShare: 'Share settings',
+    pNote: 'These are starting numbers, not magic ones. Adjust for your phone and hands and test in Training.',
+    pTipsHead: 'Headshot tips',
+    pTips: [
+      'ADS before you fire and keep the crosshair at head height.',
+      'A 4-finger claw layout gives both accuracy and speed.',
+      'Change sensitivity in Training Mode and test on a still target.',
+      'Smooth graphics with a high frame rate make aiming feel fluid.',
+      'Check DNS and ping before a match; lag causes missed aim.',
+    ],
   },
 };
 
@@ -480,6 +569,8 @@ function PowerButton({ on, busy, onPress }) {
   const act = useRef(new Animated.Value(0)).current;
   const press = useRef(new Animated.Value(1)).current;
   const pop = useRef(new Animated.Value(1)).current;
+  const shat = useRef(new Animated.Value(0)).current;
+  const first = useRef(true);
 
   // every animation runs on the native thread -> follows the screen's refresh rate (90/120 Hz)
   useEffect(() => {
@@ -504,13 +595,16 @@ function PowerButton({ on, busy, onPress }) {
 
   useEffect(() => {
     Animated.timing(act, { toValue: on ? 1 : 0, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    if (first.current) { first.current = false; return; }
     if (on) {
+      shat.setValue(0);
+      Animated.timing(shat, { toValue: 1, duration: 720, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
       Animated.sequence([
         Animated.timing(pop, { toValue: 1.07, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.spring(pop, { toValue: 1, speed: 14, bounciness: 10, useNativeDriver: true }),
       ]).start();
     }
-  }, [on, act, pop]);
+  }, [on, act, pop, shat]);
 
   const ringIdle = useMemo(() => makeRing(ORANGE.purple, ORANGE.blue), []);
   const ringOn = useMemo(() => makeRing(GREEN.teal, GREEN.green), []);
@@ -519,6 +613,7 @@ function PowerButton({ on, busy, onPress }) {
   const haloOp = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.05, 0.2] });
   const haloScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.05] });
   const deg = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const glassOp = act.interpolate({ inputRange: [0, 0.12, 1], outputRange: [1, 0, 0] });
 
   return (
     <View style={s.hero}>
@@ -546,6 +641,11 @@ function PowerButton({ on, busy, onPress }) {
           <Animated.View style={[s.inner, { width: 128, height: 128, borderRadius: 64, backgroundColor: `rgba(${GREEN.rgb},0.14)`, opacity: act }]} />
           <Animated.View style={[s.inner, { width: 98, height: 98, borderRadius: 49, backgroundColor: `rgba(${GREEN.rgb},0.18)`, opacity: act }]} />
           <Animated.View style={[s.inner, { width: 68, height: 68, borderRadius: 34, backgroundColor: `rgba(${GREEN.rgb},0.24)`, opacity: act }]} />
+          {/* frosted glass layer: breaks when the connection turns on */}
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: glassOp }]}>
+            <View style={s.glassFill} />
+            <View style={s.glassShine} />
+          </Animated.View>
           {busy ? (
             <ActivityIndicator size="large" color={C.green} />
           ) : (
@@ -556,6 +656,53 @@ function PowerButton({ on, busy, onPress }) {
           )}
         </Animated.View>
       </Pressable>
+
+      {CRACKS.map((c, i) => (
+        <Animated.View
+          key={`k${i}`}
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            width: 2,
+            height: c.len,
+            borderRadius: 1,
+            backgroundColor: 'rgba(235,255,247,0.9)',
+            opacity: shat.interpolate({ inputRange: [0, 0.04, 0.3, 0.55], outputRange: [0, 1, 0.9, 0] }),
+            transform: [{ rotate: `${c.a}deg` }, { translateY: -(c.len / 2 + 14) }],
+          }}
+        />
+      ))}
+      {SHARDS.map((sh, i) => {
+        const rad = (sh.a * Math.PI) / 180;
+        const x0 = Math.cos(rad) * 46;
+        const y0 = Math.sin(rad) * 46;
+        const x1 = Math.cos(rad) * (46 + sh.d);
+        const y1 = Math.sin(rad) * (46 + sh.d);
+        return (
+          <Animated.View
+            key={`s${i}`}
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              width: 0,
+              height: 0,
+              borderLeftWidth: sh.w / 2,
+              borderRightWidth: sh.w / 2,
+              borderBottomWidth: sh.h,
+              borderLeftColor: 'transparent',
+              borderRightColor: 'transparent',
+              borderBottomColor: sh.c,
+              opacity: shat.interpolate({ inputRange: [0, 0.06, 0.7, 1], outputRange: [0, 1, 0.85, 0] }),
+              transform: [
+                { translateX: shat.interpolate({ inputRange: [0, 1], outputRange: [x0, x1] }) },
+                { translateY: shat.interpolate({ inputRange: [0, 1], outputRange: [y0, y1] }) },
+                { rotate: shat.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${sh.s}deg`] }) },
+                { scale: shat.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] }) },
+              ],
+            }}
+          />
+        );
+      })}
     </View>
   );
 }
@@ -657,6 +804,14 @@ export default function App() {
   const [scanOpen, setScanOpen] = useState(false);
   const [vpnErr, setVpnErr] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [shizuku, setShizuku] = useState(false);
+  const [pings, setPings] = useState({});
+  const [testing, setTesting] = useState(false);
+  const [pubg, setPubg] = useState(makePubg('balanced'));
+  const [pubgTab, setPubgTab] = useState('cam');
+  const shizukuOn = useRef(false);
+  const flash = useRef(new Animated.Value(0)).current;
+  const firstFlash = useRef(true);
 
   const autoDone = useRef(false);
   const connectRef = useRef(null);
@@ -691,6 +846,8 @@ export default function App() {
             if (typeof p.wgCfg === 'string') setWgCfg(p.wgCfg);
             if (typeof p.ovpnCfg === 'string') setOvpnCfg(p.ovpnCfg);
             if (typeof p.v2Cfg === 'string') setV2Cfg(p.v2Cfg);
+            if (typeof p.shizuku === 'boolean') setShizuku(p.shizuku);
+            if (p.pubg && Array.isArray(p.pubg.cam) && p.pubg.cam.length === 7 && Array.isArray(p.pubg.ads) && Array.isArray(p.pubg.gyro)) setPubg(p.pubg);
             if (p.deviceId) id = p.deviceId;
           }
           setOn(await DnsVpn.isRunning());
@@ -700,7 +857,7 @@ export default function App() {
       setLoaded(true);
     })();
     const timer = setInterval(() => {
-      if (DnsVpn) DnsVpn.isRunning().then(setOn).catch(() => {});
+      if (DnsVpn) DnsVpn.isRunning().then((r) => setOn(r || shizukuOn.current)).catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
   }, []);
@@ -708,11 +865,18 @@ export default function App() {
   /* save settings */
   useEffect(() => {
     if (!loaded || !DnsVpn) return;
-    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg }));
-  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg]);
+    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg }));
+  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg]);
 
   /* ping is only shown while connected */
   useEffect(() => { if (!on) setPingMs(null); }, [on]);
+
+  /* soft colour wash when the theme flips orange <-> green */
+  useEffect(() => {
+    if (firstFlash.current) { firstFlash.current = false; return; }
+    flash.setValue(1);
+    Animated.timing(flash, { toValue: 0, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [on, flash]);
 
   /* Android back button */
   useEffect(() => {
@@ -754,19 +918,36 @@ export default function App() {
     try {
       let list;
       let fallbackMs = null;
+      let dotHost = null;
+      if (shizukuOn.current && DnsVpn.shizukuClear) {
+        try { await DnsVpn.shizukuClear(); } catch (e) {}
+        shizukuOn.current = false;
+      }
       if (m === 'custom') {
-        list = customList();
+        list = (opts && opts.list) || customList();
         if (!list.length) throw new Error(t.noValid);
+        const pr = DNS_LIST.find((p) => p.v4[0] === list[0]);
+        dotHost = (pr && pr.dot) || null;
       } else {
         const res = await scanGame(g);
         if (!res.length) throw new Error(t.noServer);
         const best = res[0];
         list = [...best.c.v4, ...(useV6 ? best.c.v6.filter(isV6) : [])];
         fallbackMs = Math.max(1, Math.round(best.ms));
+        dotHost = best.c.dot || null;
       }
-      await DnsVpn.start(list);
-      await new Promise((r) => setTimeout(r, 800));
-      const running = await DnsVpn.isRunning();
+      let quick = false;
+      if (shizuku && dotHost) {
+        if (DnsVpn.shizukuSetPrivateDns) {
+          try { await DnsVpn.shizukuSetPrivateDns(dotHost); quick = true; } catch (e) { setMsg(t.shizukuFail); }
+        } else {
+          setMsg(t.shizukuNo);
+        }
+      }
+      shizukuOn.current = quick;
+      if (!quick) await DnsVpn.start(list);
+      await new Promise((r) => setTimeout(r, quick ? 150 : 800));
+      const running = quick ? true : await DnsVpn.isRunning();
       setOn(running);
       if (!running) setFailed(true);
       else {
@@ -858,6 +1039,10 @@ export default function App() {
   const disconnect = async () => {
     if (!DnsVpn) return;
     setBusy(true);
+    if (shizukuOn.current && DnsVpn.shizukuClear) {
+      try { await DnsVpn.shizukuClear(); } catch (e) {}
+    }
+    shizukuOn.current = false;
     try { await DnsVpn.stop(); } catch (e) {}
     setOn(false);
     setFailed(false);
@@ -920,6 +1105,39 @@ export default function App() {
     setV6a(p.v6[0] || ''); setV6b(p.v6[1] || '');
   };
 
+  const testAll = async () => {
+    if (testing) return;
+    setTesting(true);
+    const doms = game.domains && game.domains.length ? game.domains : ['google.com'];
+    const out = {};
+    await Promise.all(DNS_LIST.map(async (c) => { out[c.id] = await scoreDns(c, doms); }));
+    setPings(out);
+    setTesting(false);
+  };
+
+  const chooseDns = (p) => {
+    applyPreset(p);
+    setMode('custom');
+    if (on && !busy) connect({ mode: 'custom', list: [...p.v4, ...(useV6 ? p.v6 : [])] });
+  };
+  const setAutoMode = () => {
+    if (mode === 'auto') return;
+    setMode('auto');
+    if (on && !busy) connect({ mode: 'auto', gameId });
+  };
+  const setChooseMode = () => { if (mode !== 'custom') setMode('custom'); };
+
+  const pubgSet = (key, i, d) => setPubg((p) => {
+    const arr = p[key].slice();
+    const max = key === 'gyro' ? 400 : 300;
+    arr[i] = Math.max(1, Math.min(max, arr[i] + d));
+    return { ...p, preset: 'custom', [key]: arr };
+  });
+  const pubgShare = () => {
+    const line = (label, arr) => `${label}: ${SCOPES.map((n, i) => `${n} ${arr[i]}%`).join(' | ')}`;
+    Share.share({ message: [line('Camera', pubg.cam), line('ADS', pubg.ads), line('Gyro', pubg.gyro)].join('\n') }).catch(() => {});
+  };
+
   const topPad = (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 44) + 6;
 
   /* ---------------- HOME ---------------- */
@@ -930,6 +1148,8 @@ export default function App() {
     const sub = status === 'idle' ? t.tapConnect : status === 'fail' ? msg : status === 'ok' && pingMs !== null ? `${t.pingIs}: ${fa ? toFa(pingMs) : pingMs} ms` : '';
     const shown = showAll ? games : games.slice(0, 3);
     const more = games.length - 3;
+    const okPings = Object.values(pings).filter((v) => v >= 0);
+    const bestMs = okPings.length ? Math.min(...okPings) : null;
 
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -952,6 +1172,43 @@ export default function App() {
           </Text>
         </View>
         {!!sub && <Text style={[s.statusSub, status === 'ok' && { color: C.green, fontSize: 15, fontWeight: '800' }]} numberOfLines={2}>{sub}</Text>}
+
+        {/* DNS: auto / choose */}
+        <View style={[s.card, { marginTop: 14, padding: 10 }]}>
+          <Text style={[s.cardHead, { textAlign: ta, marginBottom: 6 }]}>{t.dnsSec}</Text>
+          <View style={[s.seg, { flexDirection: rowDir }]}>
+            <TouchableOpacity activeOpacity={0.8} style={[s.segBtn, mode === 'auto' && s.segOn]} onPress={setAutoMode}>
+              <Text style={[s.segTxt, mode === 'auto' && { color: '#fff' }]}>{`🤖  ${t.modeAuto}`}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity activeOpacity={0.8} style={[s.segBtn, mode === 'custom' && s.segOn]} onPress={setChooseMode}>
+              <Text style={[s.segTxt, mode === 'custom' && { color: '#fff' }]}>{`🎯  ${t.modeChoose}`}</Text>
+            </TouchableOpacity>
+          </View>
+          <Text style={[s.note, { textAlign: ta }]}>{mode === 'auto' ? t.autoHint : t.chooseHint}</Text>
+          {mode === 'custom' && (
+            <Appear dy={-6}>
+              <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 10 }]}>
+                {DNS_LIST.map((p) => {
+                  const sel = preset === p.id;
+                  const ms = pings[p.id];
+                  const hasMs = ms !== undefined && ms >= 0;
+                  const best = hasMs && bestMs !== null && ms === bestMs;
+                  const shown = hasMs ? Math.round(ms) : null;
+                  return (
+                    <TouchableOpacity key={p.id} activeOpacity={0.8} onPress={() => chooseDns(p)} style={[s.chip, sel && s.chipOn]}>
+                      <Text style={[s.chipTxt, sel && { color: '#fff' }]}>
+                        {`${best ? '⚡ ' : ''}${p.name}${hasMs ? `  ${fa ? toFa(shown) : shown}ms` : ''}`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <TouchableOpacity disabled={testing} activeOpacity={0.8} onPress={testAll} style={[s.btn, { marginTop: 6, opacity: testing ? 0.6 : 1 }]}>
+                <Text style={s.btnTxt}>{testing ? t.testing : `⚡  ${t.testAll}`}</Text>
+              </TouchableOpacity>
+            </Appear>
+          )}
+        </View>
 
         {/* games */}
         <View style={[s.card, { marginTop: 14, padding: 10 }]}>
@@ -1025,6 +1282,28 @@ export default function App() {
           )}
         </View>
 
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); setTimeout(() => importFile('wg'), 350); }}
+          style={[s.joinBtn, { flexDirection: rowDir }]}
+        >
+          <Text style={{ fontSize: 19, lineHeight: 24 }}>🛡</Text>
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <Text style={[s.joinTxt, { textAlign: ta, marginHorizontal: 0 }]}>{t.importWg}</Text>
+            <Text style={[s.rowSub, { textAlign: ta }]}>{t.importWgSub}</Text>
+          </View>
+          <Text style={s.chev}>{fa ? '‹' : '›'}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity activeOpacity={0.8} onPress={() => setScreen('pubg')} style={[s.joinBtn, { flexDirection: rowDir }]}>
+          <Text style={{ fontSize: 19, lineHeight: 24 }}>🎯</Text>
+          <View style={{ flex: 1, marginHorizontal: 10 }}>
+            <Text style={[s.joinTxt, { textAlign: ta, marginHorizontal: 0 }]}>{t.pubgTitle}</Text>
+            <Text style={[s.rowSub, { textAlign: ta }]}>{t.pubgSub}</Text>
+          </View>
+          <Text style={s.chev}>{fa ? '‹' : '›'}</Text>
+        </TouchableOpacity>
+
         <TouchableOpacity activeOpacity={0.8} onPress={openChannel} style={[s.joinBtn, { flexDirection: rowDir }]}>
           <Text style={s.plane}>➤</Text>
           <Text style={[s.joinTxt, { textAlign: ta }]}>{t.join}</Text>
@@ -1049,6 +1328,13 @@ export default function App() {
           title={t.autoConnect}
           sub={t.autoConnectSub}
           right={<Switch value={autoConnect} onValueChange={setAutoConnect} trackColor={{ false: C.track, true: C.btn }} thumbColor="#FFFFFF" />}
+        />
+        <Row
+          fa={fa}
+          icon="🚀"
+          title={t.shizuku}
+          sub={t.shizukuSub}
+          right={<Switch value={shizuku} onValueChange={setShizuku} trackColor={{ false: C.track, true: C.btn }} thumbColor="#FFFFFF" />}
         />
         <Row fa={fa} icon="🌐" title={t.customDns} sub={t.customDnsSub} onPress={() => setScreen('custom')} last />
       </View>
@@ -1205,16 +1491,81 @@ export default function App() {
     );
   };
 
+  /* ---------------- PUBG SETTINGS ---------------- */
+  const renderPubg = () => {
+    const tabs = [['cam', t.pCam], ['ads', t.pAds], ['gyro', t.pGyro]];
+    const presets = [['precise', t.pPrecise], ['balanced', t.pBalanced], ['fast', t.pFast]];
+    const vals = pubg[pubgTab];
+    const step = pubgTab === 'gyro' ? 10 : 5;
+    return (
+      <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} showsVerticalScrollIndicator={false}>
+        <Header fa={fa} title={t.pubgTitle} onBack={() => setScreen('home')} />
+
+        <Text style={[s.secTitle, { textAlign: ta }]}>{t.pubgPreset}</Text>
+        <View style={[s.card, { padding: 6 }]}>
+          <View style={[s.seg, { flexDirection: rowDir }]}>
+            {presets.map(([k, label]) => (
+              <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, pubg.preset === k && s.segOn]} onPress={() => setPubg(makePubg(k))}>
+                <Text style={[s.segTxt, pubg.preset === k && { color: '#fff' }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        <View style={[s.card, { padding: 6, marginTop: 12 }]}>
+          <View style={[s.seg, { flexDirection: rowDir }]}>
+            {tabs.map(([k, label]) => (
+              <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, pubgTab === k && s.segOn]} onPress={() => setPubgTab(k)}>
+                <Text style={[s.segTxt, pubgTab === k && { color: '#fff' }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        <View style={[s.card, { marginTop: 12, paddingVertical: 4 }]}>
+          {SCOPES.map((nm, i) => (
+            <View key={nm} style={[s.pRow, { flexDirection: rowDir }]}>
+              <Text style={[s.rowTitle, { flex: 1, textAlign: ta }]}>{nm}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <TouchableOpacity activeOpacity={0.7} style={s.step} onPress={() => pubgSet(pubgTab, i, -step)}>
+                  <Text style={s.stepTxt}>−</Text>
+                </TouchableOpacity>
+                <Text style={s.valTxt}>{`${vals[i]}%`}</Text>
+                <TouchableOpacity activeOpacity={0.7} style={s.step} onPress={() => pubgSet(pubgTab, i, step)}>
+                  <Text style={s.stepTxt}>+</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+        <Text style={[s.note, { textAlign: ta }]}>{t.pNote}</Text>
+
+        <TouchableOpacity activeOpacity={0.8} onPress={pubgShare} style={[s.btn, s.btnOn, { marginTop: 12 }]}>
+          <Text style={[s.btnTxt, { color: '#fff' }]}>{t.pShare}</Text>
+        </TouchableOpacity>
+
+        <Text style={[s.secTitle, { textAlign: ta }]}>{t.pTipsHead}</Text>
+        <View style={[s.card, { padding: 14 }]}>
+          {t.pTips.map((tip, i) => (
+            <Text key={i} style={[s.rowSub, { textAlign: ta, marginTop: i ? 8 : 0 }]}>{`• ${tip}`}</Text>
+          ))}
+        </View>
+      </ScrollView>
+    );
+  };
+
   return (
     <ThemeCtx.Provider value={theme}>
     <View style={s.root}>
       <StatusBar barStyle="light-content" backgroundColor={C.bg} />
       <Background />
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: `rgba(${C.rgb},0.18)`, opacity: flash }]} />
       <Appear key={screen} style={{ flex: 1 }} dy={8} duration={240}>
         {screen === 'home' && renderHome()}
         {screen === 'settings' && renderSettings()}
         {screen === 'custom' && renderCustom()}
         {screen === 'vpn' && renderVpn()}
+        {screen === 'pubg' && renderPubg()}
       </Appear>
     </View>
     </ThemeCtx.Provider>
@@ -1252,7 +1603,7 @@ const makeStyles = (C) => StyleSheet.create({
   statusPill: { alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 3, borderRadius: 18, borderWidth: 1 },
   statusSub: { color: C.mute, fontSize: 12.5, textAlign: 'center', lineHeight: 20, marginTop: 4, paddingHorizontal: 10 },
 
-  card: { backgroundColor: `rgba(${C.cardRgb},0.85)`, borderWidth: 1, borderColor: C.line, borderRadius: 16, overflow: 'hidden' },
+  card: { backgroundColor: `rgba(${C.cardRgb},0.58)`, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)', borderTopColor: 'rgba(255,255,255,0.20)', borderRadius: 20, overflow: 'hidden' },
   cardHead: { color: C.mute, fontSize: 13, lineHeight: 22 },
   headRow: { alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   secTitle: { color: C.mute, fontSize: 13, marginTop: 20, marginBottom: 8, paddingHorizontal: 6, lineHeight: 22 },
@@ -1313,4 +1664,12 @@ const makeStyles = (C) => StyleSheet.create({
   btn: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingVertical: 11, alignItems: 'center' },
   btnOn: { backgroundColor: C.btn, borderColor: C.btn },
   btnTxt: { color: C.text, fontWeight: '800', fontSize: 14, lineHeight: 20 },
+
+  glassFill: { ...StyleSheet.absoluteFillObject, borderRadius: 71, backgroundColor: 'rgba(255,255,255,0.07)' },
+  glassShine: { position: 'absolute', top: 8, left: 20, width: 72, height: 34, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.13)', transform: [{ rotate: '-18deg' }] },
+
+  pRow: { alignItems: 'center', paddingHorizontal: 14, paddingVertical: 7 },
+  step: { width: 38, height: 34, borderRadius: 10, backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  stepTxt: { color: C.text, fontSize: 20, lineHeight: 24, fontWeight: '800' },
+  valTxt: { color: C.green, minWidth: 62, textAlign: 'center', fontSize: 16, fontWeight: '800' },
 });
