@@ -20,7 +20,7 @@ jobs:
         run: |
           mkdir -p app/plugins app/native-android
           cp App.js apply.js app/
-          cp withDnsVpn.js app/plugins/
+          cp withDnsVpn.js withWireGuard.js app/plugins/
           cp *.kt app/native-android/
       - name: Add file picker
         working-directory: app
