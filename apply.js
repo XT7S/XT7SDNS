@@ -16,6 +16,7 @@ e.android = e.android || {};
 if (!e.android.package) e.android.package = 'com.gamedns.app';
 e.plugins = e.plugins || [];
 if (!e.plugins.includes('./plugins/withDnsVpn')) e.plugins.push('./plugins/withDnsVpn');
+if (!e.plugins.includes('./plugins/withWireGuard')) e.plugins.push('./plugins/withWireGuard');
 
 fs.writeFileSync('app.json', JSON.stringify(j, null, 2));
 console.log('app.json updated. Android package:', e.android.package);

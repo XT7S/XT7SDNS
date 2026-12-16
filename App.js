@@ -32,7 +32,7 @@ const { DnsVpn } = NativeModules;
 const CHANNEL_URL = 'https://t.me/AbrinoDNS';
 // لینک اسم بالای صفحه (هر لینکی خواستی اینجا بذار)
 const BRAND_URL = 'https://t.me/AbrinoDNS';
-const VERSION = '1.5';
+const VERSION = '1.6';
 
 // PUBG sensitivity starting points (scope order below)
 const SCOPES = ['No scope', 'Red dot', '2x', '3x', '4x', '6x', '8x'];
@@ -933,7 +933,7 @@ export default function App() {
             if (typeof p.v2Cfg === 'string') setV2Cfg(p.v2Cfg);
             if (typeof p.shizuku === 'boolean') setShizuku(p.shizuku);
             if (p.pubg && Array.isArray(p.pubg.cam) && p.pubg.cam.length === 7 && Array.isArray(p.pubg.ads) && Array.isArray(p.pubg.gyro)) setPubg(p.pubg);
-            if (['dns', 'wg', 'ovpn', 'v2'].includes(p.connType)) setConnType(p.connType);
+            if (['dns', 'wg'].includes(p.connType)) setConnType(p.connType);
             if (p.phone && p.phone.cls) setPhone(p.phone);
             if (p.deviceId) id = p.deviceId;
           }
@@ -1284,7 +1284,7 @@ export default function App() {
         {/* connection type */}
         <View style={[s.card, { marginTop: 12, padding: 6 }]}>
           <View style={[s.seg, { flexDirection: rowDir }]}>
-            {[['dns', 'DNS'], ['wg', 'WireGuard'], ['ovpn', 'OpenVPN'], ['v2', 'V2Ray']].map(([k, label]) => (
+            {[['dns', 'DNS'], ['wg', 'WireGuard']].map(([k, label]) => (
               <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, connType === k && s.segOn]} onPress={() => { if (!busy) setConnType(k); }}>
                 <Text style={[s.segTxt, { fontSize: 12.5 }, connType === k && { color: '#fff' }]}>{label}</Text>
               </TouchableOpacity>
@@ -1468,9 +1468,7 @@ export default function App() {
 
       <Text style={[s.secTitle, { textAlign: ta }]}>{t.vpnSec}</Text>
       <View style={s.card}>
-        <Row fa={fa} icon="🛡" title={t.wg} sub={t.wgSub} onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); }} />
-        <Row fa={fa} icon="🔒" title={t.ovpn} sub={t.ovpnSub} onPress={() => { setVpnType('ovpn'); setVpnErr(''); setScreen('vpn'); }} />
-        <Row fa={fa} icon="🚀" title={t.v2ray} sub={t.v2raySub} onPress={() => { setVpnType('v2'); setVpnErr(''); setScreen('vpn'); }} last />
+        <Row fa={fa} icon="🛡" title={t.wg} sub={t.wgSub} onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); }} last />
       </View>
 
       <Text style={[s.secTitle, { textAlign: ta }]}>{t.language}</Text>
@@ -1587,15 +1585,6 @@ export default function App() {
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <Header fa={fa} title={title} onBack={() => setScreen('home')} />
-        <View style={[s.card, { padding: 6, marginTop: 8 }]}>
-          <View style={[s.seg, { flexDirection: rowDir }]}>
-            {[['wg', 'WireGuard'], ['ovpn', 'OpenVPN'], ['v2', 'V2Ray']].map(([k, label]) => (
-              <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, vpnType === k && s.segOn]} onPress={() => { setVpnType(k); setVpnErr(''); }}>
-                <Text style={[s.segTxt, { fontSize: 13 }, vpnType === k && { color: '#fff' }]}>{label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
         <View style={{ flexDirection: 'row', marginTop: 16 }}>
           <TouchableOpacity activeOpacity={0.8} onPress={() => importFile(vpnType)} style={[s.btn, { flex: 1, marginRight: 10 }]}>
             <Text style={s.btnTxt}>{`📁  ${t.importFile}`}</Text>

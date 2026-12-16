@@ -9,6 +9,8 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -41,6 +43,7 @@ class DnsVpnService : VpnService() {
     private var stopped = false
     private var upstreams: List<InetAddress> = emptyList()
     private val pool: ExecutorService = Executors.newFixedThreadPool(16)
+    private val cache = ConcurrentHashMap<String, CacheEntry>()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -60,6 +63,7 @@ class DnsVpnService : VpnService() {
 
     private fun startVpn() {
         stopVpn()
+        cache.clear()
         val builder = Builder()
             .setSession("Game DNS")
             .setMtu(1500)
@@ -136,34 +140,107 @@ class DnsVpnService : VpnService() {
         val end = minOf(p.size, ipLen + udpLen)
         if (end <= ipLen + 8) return
         val query = p.copyOfRange(ipLen + 8, end)
-        val answer = forward(query) ?: return
+        val key = keyOf(query)
+        var answer: ByteArray? = null
+        if (key != null) {
+            val e = cache[key]
+            if (e != null) {
+                if (e.exp > System.currentTimeMillis()) {
+                    val copy = e.data.copyOf()
+                    copy[0] = query[0]
+                    copy[1] = query[1]
+                    answer = copy
+                } else {
+                    cache.remove(key)
+                }
+            }
+        }
+        if (answer == null) {
+            val fresh = forward(query) ?: return
+            if (key != null) store(key, fresh)
+            answer = fresh
+        }
+        val ready: ByteArray = answer ?: return
         val src = p.copyOfRange(srcOff, srcOff + addrLen)
         val dst = p.copyOfRange(dstOff, dstOff + addrLen)
         val resp = if (ver == 4) {
-            build4(dst, src, dstPort, srcPort, answer)
+            build4(dst, src, dstPort, srcPort, ready)
         } else {
-            build6(dst, src, dstPort, srcPort, answer)
+            build6(dst, src, dstPort, srcPort, ready)
         }
         synchronized(out) { out.write(resp) }
     }
 
-    /** Sends the query to each upstream DNS in order until one answers. */
+    /**
+     * Sends the query to the first upstream; if it has not answered after 400 ms the next
+     * upstream is asked too (hedged request) and the first valid answer wins. A dead or slow
+     * DNS therefore costs ~0.4 s instead of 2.5 s per lookup.
+     */
     private fun forward(q: ByteArray): ByteArray? {
-        for (addr in upstreams) {
-            try {
-                DatagramSocket().use { s ->
-                    protect(s)
-                    s.soTimeout = 2500
-                    s.send(DatagramPacket(q, q.size, InetSocketAddress(addr, 53)))
-                    val buf = ByteArray(4096)
-                    val rp = DatagramPacket(buf, buf.size)
-                    s.receive(rp)
-                    return buf.copyOf(rp.length)
+        if (q.size < 12) return null
+        val id0 = q[0]
+        val id1 = q[1]
+        try {
+            DatagramSocket().use { s ->
+                protect(s)
+                val buf = ByteArray(4096)
+                val rp = DatagramPacket(buf, buf.size)
+                val deadline = System.currentTimeMillis() + 2500
+                var next = 0
+                while (true) {
+                    if (System.currentTimeMillis() >= deadline) return null
+                    if (next < upstreams.size) {
+                        try {
+                            s.send(DatagramPacket(q, q.size, InetSocketAddress(upstreams[next], 53)))
+                        } catch (_: Exception) {
+                        }
+                        next++
+                    }
+                    val left = (deadline - System.currentTimeMillis()).toInt()
+                    val wait = if (next < upstreams.size) minOf(400, left) else left
+                    if (wait <= 0) return null
+                    s.soTimeout = wait
+                    try {
+                        rp.length = buf.size
+                        s.receive(rp)
+                        if (rp.length >= 12 && buf[0] == id0 && buf[1] == id1) {
+                            return buf.copyOf(rp.length)
+                        }
+                    } catch (_: SocketTimeoutException) {
+                    }
                 }
-            } catch (_: Exception) {
             }
+        } catch (_: Exception) {
         }
         return null
+    }
+
+    /** Cache key = the question section (name + type + class) of a plain single-question query. */
+    private fun keyOf(q: ByteArray): String? {
+        if (q.size < 17) return null
+        if ((q[2].toInt() and 0x80) != 0) return null
+        if (u16(q, 4) != 1) return null
+        var i = 12
+        while (i < q.size) {
+            val l = q[i].toInt() and 0xFF
+            if (l == 0) break
+            if ((l and 0xC0) != 0) return null
+            i += l + 1
+        }
+        val end = i + 5
+        if (end > q.size) return null
+        return String(q, 12, end - 12, Charsets.ISO_8859_1)
+    }
+
+    /** Keeps good answers for 30 s so repeated lookups cost no network round trip. */
+    private fun store(key: String, ans: ByteArray) {
+        if (ans.size < 12) return
+        val rcode = ans[3].toInt() and 0x0F
+        val an = u16(ans, 6)
+        val truncated = (ans[2].toInt() and 0x02) != 0
+        if (rcode != 0 || an == 0 || truncated) return
+        if (cache.size > 2000) cache.clear()
+        cache[key] = CacheEntry(ans, System.currentTimeMillis() + 30_000L)
     }
 
     private fun build4(src: ByteArray, dst: ByteArray, sp: Int, dp: Int, data: ByteArray): ByteArray {
@@ -253,3 +330,5 @@ class DnsVpnService : VpnService() {
         super.onDestroy()
     }
 }
+
+private class CacheEntry(val data: ByteArray, val exp: Long)

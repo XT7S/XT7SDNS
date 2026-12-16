@@ -9,6 +9,10 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.android.backend.Tunnel
+import com.wireguard.config.Config
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -20,6 +24,21 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
 
     private var pending: Promise? = null
     private var pendingDns: ArrayList<String>? = null
+
+    // --- embedded WireGuard (userspace wireguard-go via the official tunnel library) ---
+    private var wgBackend: GoBackend? = null
+    private var wgPending: Promise? = null
+    private var wgPendingCfg: String? = null
+
+    @Volatile
+    private var wgUp = false
+
+    private val wgTunnel = object : Tunnel {
+        override fun getName() = "wg0"
+        override fun onStateChange(newState: Tunnel.State) {
+            wgUp = newState == Tunnel.State.UP
+        }
+    }
 
     init {
         ctx.addActivityEventListener(this)
@@ -55,14 +74,69 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
 
     @ReactMethod
     fun stop(promise: Promise) {
-        val i = Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
-        ctx.startService(i)
-        promise.resolve(true)
+        Thread {
+            stopWg()
+            try {
+                val i = Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
+                ctx.startService(i)
+            } catch (e: Exception) {
+            }
+            promise.resolve(true)
+        }.start()
+    }
+
+    /** Connects a WireGuard config (the text of a .conf file). Replaces the DNS-only VPN while active. */
+    @ReactMethod
+    fun startWireGuard(cfg: String, promise: Promise) {
+        val act = ctx.currentActivity
+        if (act == null) {
+            promise.reject("NO_ACTIVITY", "No foreground activity")
+            return
+        }
+        val prep = VpnService.prepare(act)
+        if (prep == null) {
+            bringUpWg(cfg, promise)
+        } else {
+            wgPending = promise
+            wgPendingCfg = cfg
+            act.startActivityForResult(prep, REQ_WG)
+        }
+    }
+
+    private fun bringUpWg(cfg: String, promise: Promise) {
+        Thread {
+            try {
+                // only one VPN can be active: stop the DNS-only VPN first
+                try {
+                    ctx.startService(Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
+                } catch (e: Exception) {
+                }
+                Thread.sleep(300)
+                val config = Config.parse(ByteArrayInputStream(cfg.toByteArray(Charsets.UTF_8)))
+                val b = wgBackend ?: GoBackend(ctx.applicationContext).also { wgBackend = it }
+                b.setState(wgTunnel, Tunnel.State.UP, config)
+                wgUp = true
+                promise.resolve(true)
+            } catch (e: Exception) {
+                wgUp = false
+                promise.reject("WG_FAIL", e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    private fun stopWg() {
+        val b = wgBackend ?: return
+        if (!wgUp) return
+        try {
+            b.setState(wgTunnel, Tunnel.State.DOWN, null)
+        } catch (e: Exception) {
+        }
+        wgUp = false
     }
 
     @ReactMethod
     fun isRunning(promise: Promise) {
-        promise.resolve(DnsVpnService.running)
+        promise.resolve(DnsVpnService.running || wgUp)
     }
 
     /** Measures one DNS round trip (ms) to [host]:53, or -1 on timeout. */
@@ -130,9 +204,15 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     }
 
     private fun launch(list: ArrayList<String>) {
-        val i = Intent(ctx, DnsVpnService::class.java)
-            .putStringArrayListExtra(DnsVpnService.EXTRA_DNS, list)
-        ctx.startService(i)
+        Thread {
+            stopWg()
+            try {
+                val i = Intent(ctx, DnsVpnService::class.java)
+                    .putStringArrayListExtra(DnsVpnService.EXTRA_DNS, list)
+                ctx.startService(i)
+            } catch (e: Exception) {
+            }
+        }.start()
     }
 
     private fun buildQuery(domain: String = "google.com"): ByteArray {
@@ -148,6 +228,18 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     }
 
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_WG) {
+            val wp = wgPending
+            val wc = wgPendingCfg
+            wgPending = null
+            wgPendingCfg = null
+            if (resultCode == Activity.RESULT_OK && wp != null && wc != null) {
+                bringUpWg(wc, wp)
+            } else {
+                wp?.reject("DENIED", "VPN permission denied")
+            }
+            return
+        }
         if (requestCode != REQ_VPN) return
         val p = pending
         val l = pendingDns
@@ -165,5 +257,6 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
 
     companion object {
         private const val REQ_VPN = 7001
+        private const val REQ_WG = 7002
     }
 }
