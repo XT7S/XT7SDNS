@@ -22,6 +22,9 @@ jobs:
           cp App.js apply.js app/
           cp withDnsVpn.js app/plugins/
           cp *.kt app/native-android/
+      - name: Add file picker
+        working-directory: app
+        run: npx expo install expo-document-picker
       - name: Prebuild
         working-directory: app
         run: |
