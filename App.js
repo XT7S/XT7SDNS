@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   BackHandler,
+  Dimensions,
   Easing,
   LayoutAnimation,
   Linking,
@@ -31,7 +32,7 @@ const { DnsVpn } = NativeModules;
 const CHANNEL_URL = 'https://t.me/AbrinoDNS';
 // لینک اسم بالای صفحه (هر لینکی خواستی اینجا بذار)
 const BRAND_URL = 'https://t.me/AbrinoDNS';
-const VERSION = '1.4';
+const VERSION = '1.5';
 
 // PUBG sensitivity starting points (scope order below)
 const SCOPES = ['No scope', 'Red dot', '2x', '3x', '4x', '6x', '8x'];
@@ -42,44 +43,52 @@ const PUBG_BASE = {
 };
 const PUBG_MULT = { precise: 0.8, balanced: 1, fast: 1.25 };
 const makePubg = (name) => {
-  const m = PUBG_MULT[name] || 1;
+  const m = typeof name === 'number' ? name : PUBG_MULT[name] || 1;
   const sc = (arr, max) => arr.map((v) => Math.max(1, Math.min(max, Math.round(v * m))));
-  return { preset: name, cam: sc(PUBG_BASE.cam, 300), ads: sc(PUBG_BASE.ads, 300), gyro: sc(PUBG_BASE.gyro, 400) };
+  return { preset: typeof name === 'number' ? 'auto' : name, cam: sc(PUBG_BASE.cam, 300), ads: sc(PUBG_BASE.ads, 300), gyro: sc(PUBG_BASE.gyro, 400) };
+};
+
+// sensitivity multiplier from phone class, number of fingers and screen size (inches)
+const calcMult = (cls, fingers, inches) => {
+  const c = { budget: 1.1, mid: 1, flagship: 0.95, tablet: 0.8 }[cls] || 1;
+  const f = { 2: 1.15, 3: 1, 4: 0.9 }[fingers] || 1;
+  const sz = Math.max(0.8, Math.min(1.2, 6.5 / Math.max(5, inches)));
+  return c * f * sz;
 };
 
 // glass-break effect (shards + cracks) played when the connection turns on
-const SHARDS = Array.from({ length: 14 }, (_, i) => ({
-  a: i * (360 / 14) + (i % 2 ? 7 : -5),
-  d: 34 + (i % 3) * 9,
-  w: 10 + (i % 4) * 4,
-  h: 14 + (i % 3) * 6,
-  s: (i % 2 ? 1 : -1) * (140 + i * 13),
-  c: i % 2 ? 'rgba(214,255,240,0.75)' : 'rgba(120,255,210,0.65)',
+const SHARDS = Array.from({ length: 20 }, (_, i) => ({
+  a: i * (360 / 20) + (i % 2 ? 6 : -5),
+  d: 40 + (i % 3) * 14,
+  w: 14 + (i % 4) * 6,
+  h: 20 + (i % 3) * 10,
+  s: (i % 2 ? 1 : -1) * (160 + i * 17),
+  c: i % 3 === 0 ? 'rgba(255,255,255,0.9)' : i % 3 === 1 ? 'rgba(170,255,230,0.85)' : 'rgba(90,200,255,0.8)',
 }));
-const CRACKS = [0, 45, 90, 135, 180, 225, 270, 315].map((a, i) => ({ a: a + (i % 2 ? 6 : -4), len: 52 + (i % 3) * 10 }));
+const CRACKS = [0, 40, 80, 120, 160, 200, 240, 280, 320].map((a, i) => ({ a: a + (i % 2 ? 6 : -4), len: 56 + (i % 3) * 12 }));
 
 /* ------------------------------------------------------------------ */
 /*  Colors                                                             */
 /* ------------------------------------------------------------------ */
 const ORANGE = {
-  bg: '#120805', panel: '#1C110A', panel2: '#26170D', line: '#3D2513',
-  blue: '#FFA94D', purple: '#FF5A1F', green: '#FF8A1F', teal: '#FFB020',
-  iconBg: '#3A1E0A', iconFg: '#FF9A3D', text: '#FFF4EA', mute: '#B59A85',
+  bg: '#0A0506', panel: '#150A0C', panel2: '#1F0E11', line: '#3A1519',
+  blue: '#FF4D5E', purple: '#E11D2E', green: '#FF3B4A', teal: '#FF7A85',
+  iconBg: '#3A0F15', iconFg: '#FF6B78', text: '#FFF1F2', mute: '#B8949A',
   bad: '#FF4D6A', warn: '#FFB300',
-  rgb: '255,138,31', rgb2: '255,90,0', rgb3: '255,60,0', cardRgb: '38,23,13',
-  btn: '#FF7A00', disc: '#1A0C03', track: '#3A2A1E', seg: '#2A190C', bar: '#3A2412',
-  logoBorder: '#FFB066', footer: '#8A6E5A', ph: '#6B5444',
+  rgb: '255,59,74', rgb2: '225,29,46', rgb3: '160,10,30', cardRgb: '24,10,13',
+  btn: '#E11D2E', disc: '#12060A', track: '#3A1A1E', seg: '#1F0E11', bar: '#3A1519',
+  logoBorder: '#FF6B78', footer: '#8A5A60', ph: '#6B4449',
 };
 
 // same layout, green colors: used while the VPN is connected
 const GREEN = {
-  bg: '#031009', panel: '#0A1D14', panel2: '#0F2A1E', line: '#1B3D2E',
-  blue: '#3DF0B0', purple: '#00B8D9', green: '#00E5A0', teal: '#00B8D9',
-  iconBg: '#0C3326', iconFg: '#2EEBA8', text: '#EFFFF8', mute: '#8DB5A4',
+  bg: '#030B10', panel: '#0A1A1F', panel2: '#0F2630', line: '#1B3D48',
+  blue: '#3DA8FF', purple: '#2F80FF', green: '#00E5A0', teal: '#2F9BFF',
+  iconBg: '#0C2A38', iconFg: '#4DB8FF', text: '#EFFAFF', mute: '#8DB0BA',
   bad: '#FF4D6A', warn: '#FFB300',
-  rgb: '0,229,160', rgb2: '0,184,217', rgb3: '0,160,120', cardRgb: '12,36,27',
-  btn: '#14B886', disc: '#03150F', track: '#1E3A2E', seg: '#0F2A1F', bar: '#1B3D2E',
-  logoBorder: '#5EF0C0', footer: '#5E8A78', ph: '#3C6652',
+  rgb: '0,229,160', rgb2: '47,128,255', rgb3: '0,140,200', cardRgb: '10,30,38',
+  btn: '#12A98C', disc: '#031218', track: '#1E3A44', seg: '#0F2630', bar: '#1B3D48',
+  logoBorder: '#5EC8FF', footer: '#5E8A98', ph: '#3C6670',
 };
 
 const ThemeCtx = createContext(null);
@@ -181,7 +190,7 @@ const T = {
     importFile: 'انتخاب فایل',
     scanQr: 'اسکن QR',
     v2Invalid: 'لینک یا کانفیگ V2Ray معتبر نیست.',
-    noPicker: 'کتابخانه‌ی انتخاب فایل در APK نیست (react-native-document-picker).',
+    noPicker: 'انتخاب فایل در این APK نیست. متن کانفیگ را کپی کن و داخل کادر پیست کن.',
     noCamera: 'کتابخانه‌ی اسکن در APK نیست (react-native-camera-kit).',
     camDenied: 'اجازه‌ی دوربین داده نشد.',
     fileFail: 'خواندن فایل ناموفق بود.',
@@ -203,6 +212,31 @@ const T = {
     importWgSub: 'فایل .conf را انتخاب کن',
     pubgTitle: 'تنظیمات پابجی',
     pubgSub: 'حساسیت و نکته‌های هدشات',
+    connType: 'نوع اتصال',
+    cfgSaved: 'کانفیگ ذخیره شده. پاور را بزن تا وصل شود.',
+    cfgNone: 'هنوز کانفیگی نداری. دکمه‌ی زیر را بزن و فایل یا متن را وارد کن.',
+    editCfg: 'ورود / ویرایش کانفیگ',
+    pPhone: 'گوشی تو',
+    pDetected: 'اندازه‌ی صفحه',
+    pClass: 'رده‌ی گوشی',
+    cBudget: 'اقتصادی',
+    cMid: 'میان‌رده',
+    cFlag: 'پرچم‌دار',
+    cTab: 'تبلت',
+    pClassHelp: {
+      budget: 'لمس و فریم کمتر؛ سنس کمی بالاتر می‌شود.',
+      mid: 'حالت میانه.',
+      flagship: 'لمس سریع و دقیق؛ سنس کمی پایین‌تر می‌شود.',
+      tablet: 'صفحه بزرگ؛ سنس پایین‌تر چون انگشت مسافت بیشتری می‌رود.',
+    },
+    pFingers: 'تعداد انگشت‌ها',
+    pFingerHelp: {
+      2: 'دو انگشت: سنس بالاتر لازم است.',
+      3: 'سه انگشت: حالت متعادل.',
+      4: 'چهار انگشت: کنترل بهتر، سنس پایین‌تر.',
+    },
+    pMake: 'ساخت سنس برای گوشی من',
+    pMult: 'ضریب',
     pubgPreset: 'حالت',
     pPrecise: 'دقیق',
     pBalanced: 'متعادل',
@@ -289,7 +323,7 @@ const T = {
     importFile: 'Choose file',
     scanQr: 'Scan QR',
     v2Invalid: 'V2Ray link or config is not valid.',
-    noPicker: 'File picker library is not in the APK (react-native-document-picker).',
+    noPicker: 'File picking is not in this APK. Copy the config text and paste it in the box.',
     noCamera: 'Scanner library is not in the APK (react-native-camera-kit).',
     camDenied: 'Camera permission was denied.',
     fileFail: 'Could not read the file.',
@@ -311,6 +345,31 @@ const T = {
     importWgSub: 'Choose a .conf file',
     pubgTitle: 'PUBG settings',
     pubgSub: 'Sensitivity and headshot tips',
+    connType: 'Connection type',
+    cfgSaved: 'Config saved. Press power to connect.',
+    cfgNone: 'No config yet. Tap the button below and add a file or text.',
+    editCfg: 'Add / edit config',
+    pPhone: 'Your phone',
+    pDetected: 'Screen size',
+    pClass: 'Phone class',
+    cBudget: 'Budget',
+    cMid: 'Mid-range',
+    cFlag: 'Flagship',
+    cTab: 'Tablet',
+    pClassHelp: {
+      budget: 'Lower touch and frame rate; sensitivity a bit higher.',
+      mid: 'Middle setting.',
+      flagship: 'Fast, precise touch; sensitivity a bit lower.',
+      tablet: 'Big screen; lower sensitivity because fingers travel farther.',
+    },
+    pFingers: 'Fingers',
+    pFingerHelp: {
+      2: 'Two fingers: needs higher sensitivity.',
+      3: 'Three fingers: balanced.',
+      4: 'Four fingers: better control, lower sensitivity.',
+    },
+    pMake: 'Build sensitivity for my phone',
+    pMult: 'Factor',
     pubgPreset: 'Preset',
     pPrecise: 'Precise',
     pBalanced: 'Balanced',
@@ -598,7 +657,7 @@ function PowerButton({ on, busy, onPress }) {
     if (first.current) { first.current = false; return; }
     if (on) {
       shat.setValue(0);
-      Animated.timing(shat, { toValue: 1, duration: 720, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      Animated.timing(shat, { toValue: 1, duration: 950, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
       Animated.sequence([
         Animated.timing(pop, { toValue: 1.07, duration: 160, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
         Animated.spring(pop, { toValue: 1, speed: 14, bounciness: 10, useNativeDriver: true }),
@@ -657,6 +716,30 @@ function PowerButton({ on, busy, onPress }) {
         </Animated.View>
       </Pressable>
 
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: 150,
+          height: 150,
+          borderRadius: 75,
+          borderWidth: 3,
+          borderColor: 'rgba(160,255,225,0.9)',
+          opacity: shat.interpolate({ inputRange: [0, 0.05, 1], outputRange: [0, 0.9, 0] }),
+          transform: [{ scale: shat.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1.5] }) }],
+        }}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          width: 142,
+          height: 142,
+          borderRadius: 71,
+          backgroundColor: 'rgba(255,255,255,0.85)',
+          opacity: shat.interpolate({ inputRange: [0, 0.06, 0.3], outputRange: [0, 0.9, 0] }),
+        }}
+      />
       {CRACKS.map((c, i) => (
         <Animated.View
           key={`k${i}`}
@@ -809,6 +892,8 @@ export default function App() {
   const [testing, setTesting] = useState(false);
   const [pubg, setPubg] = useState(makePubg('balanced'));
   const [pubgTab, setPubgTab] = useState('cam');
+  const [connType, setConnType] = useState('dns'); // dns | wg | ovpn | v2
+  const [phone, setPhone] = useState({ cls: 'mid', fingers: 3 });
   const shizukuOn = useRef(false);
   const flash = useRef(new Animated.Value(0)).current;
   const firstFlash = useRef(true);
@@ -848,6 +933,8 @@ export default function App() {
             if (typeof p.v2Cfg === 'string') setV2Cfg(p.v2Cfg);
             if (typeof p.shizuku === 'boolean') setShizuku(p.shizuku);
             if (p.pubg && Array.isArray(p.pubg.cam) && p.pubg.cam.length === 7 && Array.isArray(p.pubg.ads) && Array.isArray(p.pubg.gyro)) setPubg(p.pubg);
+            if (['dns', 'wg', 'ovpn', 'v2'].includes(p.connType)) setConnType(p.connType);
+            if (p.phone && p.phone.cls) setPhone(p.phone);
             if (p.deviceId) id = p.deviceId;
           }
           setOn(await DnsVpn.isRunning());
@@ -865,8 +952,8 @@ export default function App() {
   /* save settings */
   useEffect(() => {
     if (!loaded || !DnsVpn) return;
-    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg }));
-  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg]);
+    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone }));
+  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone]);
 
   /* ping is only shown while connected */
   useEffect(() => { if (!on) setPingMs(null); }, [on]);
@@ -883,7 +970,7 @@ export default function App() {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (scanOpen) { setScanOpen(false); return true; }
       if (screen !== 'home') {
-        setScreen(screen === 'custom' || screen === 'vpn' ? 'settings' : 'home');
+        setScreen(screen === 'custom' ? 'settings' : 'home');
         return true;
       }
       return false;
@@ -969,30 +1056,36 @@ export default function App() {
   const connectVpn = async (type) => {
     const cfg = getCfg(type).trim();
     setVpnErr('');
+    const fail = (m) => { setVpnErr(m); setMsg(m); setFailed(true); };
     const valid = type === 'wg'
       ? cfg.includes('[Interface]') && cfg.includes('[Peer]')
       : type === 'ovpn'
         ? /^\s*remote\s+/m.test(cfg)
         : /^(vmess|vless|trojan|ss):\/\//im.test(cfg) || cfg.startsWith('{');
     if (!valid) {
-      setVpnErr(type === 'wg' ? t.wgInvalid : type === 'ovpn' ? t.ovpnInvalid : t.v2Invalid);
+      fail(type === 'wg' ? t.wgInvalid : type === 'ovpn' ? t.ovpnInvalid : t.v2Invalid);
       return;
     }
     const fn = DnsVpn && (type === 'wg' ? DnsVpn.startWireGuard : type === 'ovpn' ? DnsVpn.startOpenVpn : DnsVpn.startV2Ray);
-    if (!fn) { setVpnErr(DnsVpn ? t.vpnNoNative : t.noModule); return; }
+    if (!fn) { fail(DnsVpn ? t.vpnNoNative : t.noModule); return; }
     setBusy(true);
+    setConnType(type);
+    setFailed(false);
+    setMsg('');
     try {
+      if (shizukuOn.current && DnsVpn.shizukuClear) {
+        try { await DnsVpn.shizukuClear(); } catch (e) {}
+        shizukuOn.current = false;
+      }
       if (on) { try { await DnsVpn.stop(); } catch (e) {} }
       await fn.call(DnsVpn, cfg);
       await new Promise((r) => setTimeout(r, 800));
       const running = await DnsVpn.isRunning();
       setOn(running);
       setPingMs(null);
-      setFailed(!running);
-      if (running) setScreen('home');
-      else setVpnErr(t.failTxt);
+      if (running) { setFailed(false); setMsg(''); setScreen('home'); } else fail(t.failTxt);
     } catch (e) {
-      setVpnErr(e && e.code === 'DENIED' ? t.denied : (e && e.message) || t.failTxt);
+      fail(e && e.code === 'DENIED' ? t.denied : (e && e.message) || t.failTxt);
     }
     setBusy(false);
   };
@@ -1000,6 +1093,19 @@ export default function App() {
   // pick a config file (.conf / .ovpn / .json / .txt) and read it
   const importFile = async (type) => {
     setVpnErr('');
+    let EDP = null;
+    try { EDP = require('expo-document-picker'); } catch (e) {}
+    if (EDP && EDP.getDocumentAsync) {
+      try {
+        const r = await EDP.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+        if (r.canceled) return;
+        const uri = r.assets && r.assets[0] && r.assets[0].uri;
+        const txt = await (await fetch(uri)).text();
+        if (!txt.trim()) throw new Error('empty');
+        setCfgFor(type, txt);
+      } catch (e) { setVpnErr(t.fileFail); }
+      return;
+    }
     let DP = null;
     try { DP = require('react-native-document-picker'); } catch (e) {}
     if (!DP) { setVpnErr(t.noPicker); return; }
@@ -1052,8 +1158,10 @@ export default function App() {
 
   const onPower = () => {
     if (busy) return;
-    if (on) disconnect();
-    else connect({ mode, gameId });
+    if (on) { disconnect(); return; }
+    if (connType === 'dns') { connect({ mode, gameId }); return; }
+    if (!getCfg(connType).trim()) { setVpnType(connType); setVpnErr(''); setScreen('vpn'); return; }
+    connectVpn(connType);
   };
 
   const pickGame = (id) => {
@@ -1173,6 +1281,19 @@ export default function App() {
         </View>
         {!!sub && <Text style={[s.statusSub, status === 'ok' && { color: C.green, fontSize: 15, fontWeight: '800' }]} numberOfLines={2}>{sub}</Text>}
 
+        {/* connection type */}
+        <View style={[s.card, { marginTop: 12, padding: 6 }]}>
+          <View style={[s.seg, { flexDirection: rowDir }]}>
+            {[['dns', 'DNS'], ['wg', 'WireGuard'], ['ovpn', 'OpenVPN'], ['v2', 'V2Ray']].map(([k, label]) => (
+              <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, connType === k && s.segOn]} onPress={() => { if (!busy) setConnType(k); }}>
+                <Text style={[s.segTxt, { fontSize: 12.5 }, connType === k && { color: '#fff' }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {connType === 'dns' && (
+        <>
         {/* DNS: auto / choose */}
         <View style={[s.card, { marginTop: 14, padding: 10 }]}>
           <Text style={[s.cardHead, { textAlign: ta, marginBottom: 6 }]}>{t.dnsSec}</Text>
@@ -1282,18 +1403,24 @@ export default function App() {
           )}
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); setTimeout(() => importFile('wg'), 350); }}
-          style={[s.joinBtn, { flexDirection: rowDir }]}
-        >
-          <Text style={{ fontSize: 19, lineHeight: 24 }}>🛡</Text>
-          <View style={{ flex: 1, marginHorizontal: 10 }}>
-            <Text style={[s.joinTxt, { textAlign: ta, marginHorizontal: 0 }]}>{t.importWg}</Text>
-            <Text style={[s.rowSub, { textAlign: ta }]}>{t.importWgSub}</Text>
-          </View>
-          <Text style={s.chev}>{fa ? '‹' : '›'}</Text>
-        </TouchableOpacity>
+        </>
+        )}
+
+        {connType !== 'dns' && (
+          <Appear dy={-6}>
+            <View style={[s.card, { marginTop: 14, padding: 14 }]}>
+              <Text style={[s.rowTitle, { textAlign: ta }]}>{connType === 'wg' ? t.wg : connType === 'ovpn' ? t.ovpn : t.v2ray}</Text>
+              <Text style={[s.rowSub, { textAlign: ta, marginTop: 4 }]}>{getCfg(connType).trim() ? t.cfgSaved : t.cfgNone}</Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => { setVpnType(connType); setVpnErr(''); setScreen('vpn'); }}
+                style={[s.btn, s.btnOn, { marginTop: 12 }]}
+              >
+                <Text style={[s.btnTxt, { color: '#fff' }]}>{t.editCfg}</Text>
+              </TouchableOpacity>
+            </View>
+          </Appear>
+        )}
 
         <TouchableOpacity activeOpacity={0.8} onPress={() => setScreen('pubg')} style={[s.joinBtn, { flexDirection: rowDir }]}>
           <Text style={{ fontSize: 19, lineHeight: 24 }}>🎯</Text>
@@ -1459,7 +1586,16 @@ export default function App() {
 
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <Header fa={fa} title={title} onBack={() => setScreen('settings')} />
+        <Header fa={fa} title={title} onBack={() => setScreen('home')} />
+        <View style={[s.card, { padding: 6, marginTop: 8 }]}>
+          <View style={[s.seg, { flexDirection: rowDir }]}>
+            {[['wg', 'WireGuard'], ['ovpn', 'OpenVPN'], ['v2', 'V2Ray']].map(([k, label]) => (
+              <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, vpnType === k && s.segOn]} onPress={() => { setVpnType(k); setVpnErr(''); }}>
+                <Text style={[s.segTxt, { fontSize: 13 }, vpnType === k && { color: '#fff' }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
         <View style={{ flexDirection: 'row', marginTop: 16 }}>
           <TouchableOpacity activeOpacity={0.8} onPress={() => importFile(vpnType)} style={[s.btn, { flex: 1, marginRight: 10 }]}>
             <Text style={s.btnTxt}>{`📁  ${t.importFile}`}</Text>
@@ -1493,6 +1629,12 @@ export default function App() {
 
   /* ---------------- PUBG SETTINGS ---------------- */
   const renderPubg = () => {
+    const pc = Platform.constants || {};
+    const dev = `${pc.Brand || pc.Manufacturer || ''} ${pc.Model || ''}`.trim();
+    const sd = Dimensions.get('screen');
+    const inches = Math.sqrt(sd.width * sd.width + sd.height * sd.height) / 160;
+    const mult = calcMult(phone.cls, phone.fingers, inches);
+    const classes = [['budget', t.cBudget], ['mid', t.cMid], ['flagship', t.cFlag], ['tablet', t.cTab]];
     const tabs = [['cam', t.pCam], ['ads', t.pAds], ['gyro', t.pGyro]];
     const presets = [['precise', t.pPrecise], ['balanced', t.pBalanced], ['fast', t.pFast]];
     const vals = pubg[pubgTab];
@@ -1500,6 +1642,37 @@ export default function App() {
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} showsVerticalScrollIndicator={false}>
         <Header fa={fa} title={t.pubgTitle} onBack={() => setScreen('home')} />
+
+        <Text style={[s.secTitle, { textAlign: ta }]}>{t.pPhone}</Text>
+        <View style={[s.card, { padding: 14 }]}>
+          <Text style={[s.rowTitle, { textAlign: ta }]}>{dev || '—'}</Text>
+          <Text style={[s.rowSub, { textAlign: ta }]}>{`${t.pDetected}: ${inches.toFixed(1)}"`}</Text>
+
+          <Text style={[s.cardHead, { textAlign: ta, marginTop: 12 }]}>{t.pClass}</Text>
+          <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 6 }]}>
+            {classes.map(([k, label]) => (
+              <TouchableOpacity key={k} activeOpacity={0.8} onPress={() => setPhone((p) => ({ ...p, cls: k }))} style={[s.chip, phone.cls === k && s.chipOn]}>
+                <Text style={[s.chipTxt, phone.cls === k && { color: '#fff' }]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={[s.rowSub, { textAlign: ta }]}>{t.pClassHelp[phone.cls]}</Text>
+
+          <Text style={[s.cardHead, { textAlign: ta, marginTop: 12 }]}>{t.pFingers}</Text>
+          <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 6 }]}>
+            {[2, 3, 4].map((n) => (
+              <TouchableOpacity key={n} activeOpacity={0.8} onPress={() => setPhone((p) => ({ ...p, fingers: n }))} style={[s.chip, phone.fingers === n && s.chipOn]}>
+                <Text style={[s.chipTxt, phone.fingers === n && { color: '#fff' }]}>{fa ? toFa(n) : n}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <Text style={[s.rowSub, { textAlign: ta }]}>{t.pFingerHelp[phone.fingers]}</Text>
+
+          <TouchableOpacity activeOpacity={0.8} onPress={() => setPubg(makePubg(mult))} style={[s.btn, s.btnOn, { marginTop: 14 }]}>
+            <Text style={[s.btnTxt, { color: '#fff' }]}>{t.pMake}</Text>
+          </TouchableOpacity>
+          <Text style={[s.note, { textAlign: ta }]}>{`${t.pMult}: ${mult.toFixed(2)}`}</Text>
+        </View>
 
         <Text style={[s.secTitle, { textAlign: ta }]}>{t.pubgPreset}</Text>
         <View style={[s.card, { padding: 6 }]}>
