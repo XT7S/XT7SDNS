@@ -209,7 +209,12 @@ const T = {
     shizukuNo: 'ماژول Shizuku در APK نیست؛ با VPN وصل شد.',
     shizukuFail: 'Shizuku آماده نیست؛ با VPN وصل شد.',
     importWg: 'ایمپورت فایل وایرگارد',
-    importWgSub: 'فایل .conf را انتخاب کن',
+    importWgSub: 'فایل .conf را انتخاب کن (چندتایی هم می‌شود)',
+    wgListTitle: 'کانفیگ‌های ذخیره‌شده',
+    wgAdded: 'کانفیگ اضافه شد',
+    wgSkipped: 'نامعتبر (رد شد)',
+    saveToList: 'ذخیره در لیست',
+    wgSelHint: 'یکی را انتخاب کن و وصل شو',
     pubgTitle: 'تنظیمات پابجی',
     pubgSub: 'حساسیت و نکته‌های هدشات',
     connType: 'نوع اتصال',
@@ -342,7 +347,12 @@ const T = {
     shizukuNo: 'Shizuku module is not in the APK; connected with VPN.',
     shizukuFail: 'Shizuku is not ready; connected with VPN.',
     importWg: 'Import WireGuard file',
-    importWgSub: 'Choose a .conf file',
+    importWgSub: 'Choose .conf files (several at once is OK)',
+    wgListTitle: 'Saved configs',
+    wgAdded: 'configs added',
+    wgSkipped: 'invalid (skipped)',
+    saveToList: 'Save to list',
+    wgSelHint: 'Pick one and connect',
     pubgTitle: 'PUBG settings',
     pubgSub: 'Sensitivity and headshot tips',
     connType: 'Connection type',
@@ -881,6 +891,8 @@ export default function App() {
   const [msg, setMsg] = useState('');
   const [pingMs, setPingMs] = useState(null);
   const [wgCfg, setWgCfg] = useState('');
+  const [wgList, setWgList] = useState([]); // [{ id, name, cfg }]
+  const [wgSel, setWgSel] = useState('');
   const [ovpnCfg, setOvpnCfg] = useState('');
   const [v2Cfg, setV2Cfg] = useState('');
   const [vpnType, setVpnType] = useState('wg'); // wg | ovpn | v2
@@ -929,6 +941,8 @@ export default function App() {
             if (typeof p.useV6 === 'boolean') setUseV6(p.useV6);
             if (p.preset) setPreset(p.preset);
             if (typeof p.wgCfg === 'string') setWgCfg(p.wgCfg);
+            if (Array.isArray(p.wgList)) setWgList(p.wgList.filter((x) => x && x.id && typeof x.cfg === 'string'));
+            if (typeof p.wgSel === 'string') setWgSel(p.wgSel);
             if (typeof p.ovpnCfg === 'string') setOvpnCfg(p.ovpnCfg);
             if (typeof p.v2Cfg === 'string') setV2Cfg(p.v2Cfg);
             if (typeof p.shizuku === 'boolean') setShizuku(p.shizuku);
@@ -952,8 +966,8 @@ export default function App() {
   /* save settings */
   useEffect(() => {
     if (!loaded || !DnsVpn) return;
-    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone }));
-  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone]);
+    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone }));
+  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone]);
 
   /* ping is only shown while connected */
   useEffect(() => { if (!on) setPingMs(null); }, [on]);
@@ -1097,9 +1111,30 @@ export default function App() {
     try { EDP = require('expo-document-picker'); } catch (e) {}
     if (EDP && EDP.getDocumentAsync) {
       try {
-        const r = await EDP.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+        const r = await EDP.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: type === 'wg' });
         if (r.canceled) return;
-        const uri = r.assets && r.assets[0] && r.assets[0].uri;
+        const assets = r.assets || [];
+        if (type === 'wg') {
+          const added = [];
+          let bad = 0;
+          for (const a of assets) {
+            try {
+              const txt = await (await fetch(a.uri)).text();
+              if (txt.includes('[Interface]') && txt.includes('[Peer]')) {
+                added.push({ id: makeId(), name: String(a.name || 'WireGuard').replace(/\.(conf|txt)$/i, ''), cfg: txt });
+              } else bad += 1;
+            } catch (e) { bad += 1; }
+          }
+          if (added.length) {
+            setWgList((l) => [...l, ...added]);
+            setWgSel(added[0].id);
+            setWgCfg(added[0].cfg);
+          }
+          if (!added.length) throw new Error('none');
+          setVpnErr(`${added.length} ${t.wgAdded}${bad ? ` · ${bad} ${t.wgSkipped}` : ''}`);
+          return;
+        }
+        const uri = assets[0] && assets[0].uri;
         const txt = await (await fetch(uri)).text();
         if (!txt.trim()) throw new Error('empty');
         setCfgFor(type, txt);
@@ -1593,11 +1628,57 @@ export default function App() {
             <Text style={s.btnTxt}>{`▣  ${t.scanQr}`}</Text>
           </TouchableOpacity>
         </View>
+        {vpnType === 'wg' && (
+          <View style={{ marginTop: 12 }}>
+            {wgList.length > 0 && (
+              <View style={[s.card, { padding: 14 }]}>
+                <Text style={[s.cardHead, { textAlign: ta }]}>{`${t.wgListTitle} (${wgList.length})`}</Text>
+                <Text style={[s.note, { textAlign: ta, marginTop: 4 }]}>{t.wgSelHint}</Text>
+                {wgList.map((x) => {
+                  const sel = x.id === wgSel;
+                  return (
+                    <View key={x.id} style={{ flexDirection: rowDir, alignItems: 'center', marginTop: 10 }}>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => { setWgSel(x.id); setWgCfg(x.cfg); setVpnErr(''); }}
+                        style={[s.chip, { flex: 1, marginLeft: 0, marginBottom: 0, borderColor: sel ? C.blue : C.line, borderWidth: sel ? 2 : 1 }]}
+                      >
+                        <Text numberOfLines={1} style={[s.rowTitle, { textAlign: ta }]}>{`${sel ? '● ' : '○ '}${x.name}`}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        onPress={() => {
+                          setWgList((l) => l.filter((y) => y.id !== x.id));
+                          if (sel) { setWgSel(''); setWgCfg(''); }
+                        }}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={[s.delBtn, { marginHorizontal: 10 }]}
+                      >
+                        <Text style={{ color: '#FF4D6A', fontSize: 13 }}>✕</Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+            {!!val.trim() && !wgList.some((x) => x.cfg === val) && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => { const id = makeId(); setWgList((l) => [...l, { id, name: `WireGuard ${l.length + 1}`, cfg: val }]); setWgSel(id); }}
+                style={[s.btn, { marginTop: 10 }]}
+              >
+                <Text style={s.btnTxt}>{`＋  ${t.saveToList}`}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
         <View style={[s.card, { padding: 14, marginTop: 12 }]}>
           <Text style={[s.cardHead, { textAlign: ta }]}>{t.cfgHint}</Text>
           <TextInput
             value={val}
-            onChangeText={(v) => { setCfgFor(vpnType, v); setVpnErr(''); }}
+            onChangeText={(v) => {
+              setCfgFor(vpnType, v); setVpnErr('');
+              if (vpnType === 'wg' && wgSel) setWgList((l) => l.map((x) => (x.id === wgSel ? { ...x, cfg: v } : x)));
+            }}
             placeholder={ph}
             placeholderTextColor={C.ph}
             multiline
