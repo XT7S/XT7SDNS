@@ -33,6 +33,10 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     @Volatile
     private var wgUp = false
 
+    // --- V2Ray (Xray core, see V2RayVpnService) ---
+    private var v2Pending: Promise? = null
+    private var v2PendingCfg: String? = null
+
     private val wgTunnel = object : Tunnel {
         override fun getName() = "wg0"
         override fun onStateChange(newState: Tunnel.State) {
@@ -76,6 +80,7 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     fun stop(promise: Promise) {
         Thread {
             stopWg()
+            stopV2()
             try {
                 val i = Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP)
                 ctx.startService(i)
@@ -111,6 +116,7 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
                     ctx.startService(Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
                 } catch (e: Exception) {
                 }
+                stopV2()
                 Thread.sleep(300)
                 val config = Config.parse(ByteArrayInputStream(cfg.toByteArray(Charsets.UTF_8)))
                 val b = wgBackend ?: GoBackend(ctx.applicationContext).also { wgBackend = it }
@@ -135,8 +141,76 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun v2rayAvailable(promise: Promise) {
+        promise.resolve(V2RayVpnService.engineAvailable())
+    }
+
+    /** Connects V2Ray/Xray. [cfg] is a complete Xray JSON config with a tun inbound. */
+    @ReactMethod
+    fun startV2Ray(cfg: String, promise: Promise) {
+        if (!V2RayVpnService.engineAvailable()) {
+            promise.reject("NO_ENGINE", "V2Ray engine (libv2ray.aar) is not in this APK")
+            return
+        }
+        val act = ctx.currentActivity
+        if (act == null) {
+            promise.reject("NO_ACTIVITY", "No foreground activity")
+            return
+        }
+        val prep = VpnService.prepare(act)
+        if (prep == null) {
+            bringUpV2(cfg, promise)
+        } else {
+            v2Pending = promise
+            v2PendingCfg = cfg
+            act.startActivityForResult(prep, REQ_V2)
+        }
+    }
+
+    private fun bringUpV2(cfg: String, promise: Promise) {
+        Thread {
+            try {
+                stopWg()
+                try {
+                    ctx.startService(Intent(ctx, DnsVpnService::class.java).setAction(DnsVpnService.ACTION_STOP))
+                } catch (e: Exception) {
+                }
+                Thread.sleep(300)
+                V2RayVpnService.lastError = null
+                V2RayVpnService.running = false
+                ctx.startService(Intent(ctx, V2RayVpnService::class.java).putExtra(V2RayVpnService.EXTRA_CONFIG, cfg))
+                var waited = 0
+                while (waited < 12000) {
+                    Thread.sleep(200)
+                    waited += 200
+                    if (V2RayVpnService.running) {
+                        promise.resolve(true)
+                        return@Thread
+                    }
+                    val err = V2RayVpnService.lastError
+                    if (err != null) {
+                        promise.reject("V2_FAIL", err)
+                        return@Thread
+                    }
+                }
+                promise.reject("V2_FAIL", "Timeout while starting the V2Ray core")
+            } catch (e: Exception) {
+                promise.reject("V2_FAIL", e.message ?: e.toString())
+            }
+        }.start()
+    }
+
+    private fun stopV2() {
+        if (!V2RayVpnService.running) return
+        try {
+            ctx.startService(Intent(ctx, V2RayVpnService::class.java).setAction(V2RayVpnService.ACTION_STOP))
+        } catch (e: Exception) {
+        }
+    }
+
+    @ReactMethod
     fun isRunning(promise: Promise) {
-        promise.resolve(DnsVpnService.running || wgUp)
+        promise.resolve(DnsVpnService.running || wgUp || V2RayVpnService.running)
     }
 
     /** Measures one DNS round trip (ms) to [host]:53, or -1 on timeout. */
@@ -206,6 +280,7 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     private fun launch(list: ArrayList<String>) {
         Thread {
             stopWg()
+            stopV2()
             try {
                 val i = Intent(ctx, DnsVpnService::class.java)
                     .putStringArrayListExtra(DnsVpnService.EXTRA_DNS, list)
@@ -228,6 +303,18 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     }
 
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_V2) {
+            val vp = v2Pending
+            val vc = v2PendingCfg
+            v2Pending = null
+            v2PendingCfg = null
+            if (resultCode == Activity.RESULT_OK && vp != null && vc != null) {
+                bringUpV2(vc, vp)
+            } else {
+                vp?.reject("DENIED", "VPN permission denied")
+            }
+            return
+        }
         if (requestCode == REQ_WG) {
             val wp = wgPending
             val wc = wgPendingCfg
@@ -258,5 +345,6 @@ class DnsVpnModule(private val ctx: ReactApplicationContext) :
     companion object {
         private const val REQ_VPN = 7001
         private const val REQ_WG = 7002
+        private const val REQ_V2 = 7003
     }
 }

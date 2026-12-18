@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -32,7 +32,7 @@ const { DnsVpn } = NativeModules;
 const CHANNEL_URL = 'https://t.me/AbrinoDNS';
 // لینک اسم بالای صفحه (هر لینکی خواستی اینجا بذار)
 const BRAND_URL = 'https://t.me/AbrinoDNS';
-const VERSION = '1.6';
+const VERSION = '1.8';
 
 // PUBG sensitivity starting points (scope order below)
 const SCOPES = ['No scope', 'Red dot', '2x', '3x', '4x', '6x', '8x'];
@@ -98,18 +98,26 @@ const useTheme = () => useContext(ThemeCtx);
 /*  Data                                                               */
 /* ------------------------------------------------------------------ */
 const DNS_LIST = [
-  { id: 'google', name: 'Google', dot: 'dns.google', v4: ['8.8.8.8', '8.8.4.4'], v6: ['2001:4860:4860::8888', '2001:4860:4860::8844'] },
-  { id: 'cloudflare', name: 'Cloudflare', dot: 'one.one.one.one', v4: ['1.1.1.1', '1.0.0.1'], v6: ['2606:4700:4700::1111', '2606:4700:4700::1001'] },
-  { id: 'quad9', name: 'Quad9', dot: 'dns.quad9.net', v4: ['9.9.9.9', '149.112.112.112'], v6: ['2620:fe::fe', '2620:fe::9'] },
-  { id: 'opendns', name: 'OpenDNS', v4: ['208.67.222.222', '208.67.220.220'], v6: ['2620:119:35::35', '2620:119:53::53'] },
-  { id: 'shecan', name: 'شکن', v4: ['178.22.122.100', '185.51.200.2'], v6: [] },
-  { id: 'electro', name: 'الکترو', v4: ['78.157.42.100', '78.157.42.101'], v6: [] },
-  { id: 'radar', name: 'رادار', v4: ['10.202.10.10', '10.202.10.11'], v6: [] },
-  { id: '403', name: '۴۰۳', v4: ['10.202.10.202', '10.202.10.102'], v6: [] },
-  { id: 'begzar', name: 'بگذر', v4: ['185.55.226.26', '185.55.225.25'], v6: [] },
-  { id: 'pishgaman', name: 'پیشگامان', v4: ['5.202.100.100', '5.202.100.101'], v6: [] },
-  { id: 'shatel', name: 'شاتل', v4: ['85.15.1.14', '85.15.1.15'], v6: [] },
+  { id: 'google', cc: 'GL', name: 'Google', dot: 'dns.google', v4: ['8.8.8.8', '8.8.4.4'], v6: ['2001:4860:4860::8888', '2001:4860:4860::8844'] },
+  { id: 'cloudflare', cc: 'GL', name: 'Cloudflare', dot: 'one.one.one.one', v4: ['1.1.1.1', '1.0.0.1'], v6: ['2606:4700:4700::1111', '2606:4700:4700::1001'] },
+  { id: 'quad9', cc: 'GL', name: 'Quad9', dot: 'dns.quad9.net', v4: ['9.9.9.9', '149.112.112.112'], v6: ['2620:fe::fe', '2620:fe::9'] },
+  { id: 'opendns', cc: 'GL', name: 'OpenDNS', v4: ['208.67.222.222', '208.67.220.220'], v6: ['2620:119:35::35', '2620:119:53::53'] },
+  { id: 'adguard', cc: 'GL', name: 'AdGuard', dot: 'dns.adguard-dns.com', v4: ['94.140.14.14', '94.140.15.15'], v6: [] },
+  { id: 'cleanb', cc: 'GL', name: 'CleanBrowsing', v4: ['185.228.168.9', '185.228.169.9'], v6: [] },
+  { id: 'etisalat', cc: 'AE', name: 'Etisalat UAE', v4: ['213.42.20.20', '195.229.241.222'], v6: [] },
+  { id: 'ttnet', cc: 'TR', name: 'Türk Telekom', v4: ['195.175.39.39', '195.175.39.40'], v6: [] },
+  { id: 'shecan', cc: 'IR', name: 'شکن', v4: ['178.22.122.100', '185.51.200.2'], v6: [] },
+  { id: 'electro', cc: 'IR', name: 'الکترو', v4: ['78.157.42.100', '78.157.42.101'], v6: [] },
+  { id: 'radar', cc: 'IR', name: 'رادار', v4: ['10.202.10.10', '10.202.10.11'], v6: [] },
+  { id: '403', cc: 'IR', name: '۴۰۳', v4: ['10.202.10.202', '10.202.10.102'], v6: [] },
+  { id: 'begzar', cc: 'IR', name: 'بگذر', v4: ['185.55.226.26', '185.55.225.25'], v6: [] },
+  { id: 'pishgaman', cc: 'IR', name: 'پیشگامان', v4: ['5.202.100.100', '5.202.100.101'], v6: [] },
+  { id: 'shatel', cc: 'IR', name: 'شاتل', v4: ['85.15.1.14', '85.15.1.15'], v6: [] },
 ];
+
+// country filter for the server list (all = every server)
+const CC_KEYS = ['all', 'TR', 'AE', 'GL', 'IR'];
+const dnsPool = (cc) => (cc && cc !== 'all' ? DNS_LIST.filter((d) => d.cc === cc) : DNS_LIST);
 
 const DEFAULT_GAMES = [
   { id: 'pubg', name: 'PUBG MOBILE', domains: ['igamecj.com', 'pubgmobile.com'] },
@@ -176,6 +184,15 @@ const T = {
     footer: 'فقط درخواست‌های DNS از طریق VPN عبور می‌کنند؛ ترافیک بازی مستقیم می‌رود و سرعتش کم نمی‌شود.',
     pingIs: 'پینگ',
     vpnSec: 'وی‌پی‌ان',
+    ccTitle: 'کشور سرور DNS',
+    ccAll: 'همه', ccTR: '🇹🇷 ترکیه', ccAE: '🇦🇪 امارات (دبی)', ccGL: '🌍 جهانی', ccIR: '🇮🇷 ایران',
+    ccHint: 'برای گیم، سرور نزدیک به سرور بازی بهتر است. تست خودکار فقط سرورهایی را که جواب بدهند نگه می‌دارد.',
+    menuHome: 'صفحه اصلی', menuTitle: 'منو',
+    openInClient: 'باز کردن در برنامه‌ی کلاینت',
+    v2Note: 'موتور V2Ray (Xray) داخل همین اپ است. اگر در APK نبود، کانفیگ در کلاینت نصب‌شده باز می‌شود. فقط اولین لینک خوانده می‌شود.',
+    extNote: 'این بخش کانفیگ را در برنامه‌ای که روی گوشی نصب داری (v2rayNG، Hiddify، OpenVPN Connect و مانند آن) باز می‌کند. موتور اتصال داخل همین APK نیست.',
+    extShared: 'منوی اشتراک باز شد؛ برنامه‌ی کلاینت را انتخاب کن.',
+    extFail: 'باز کردن کلاینت ناموفق بود.',
     wg: 'وایرگارد (WireGuard)',
     wgSub: 'اتصال با فایل کانفیگ WireGuard',
     ovpn: 'اوپن‌وی‌پی‌ان (OpenVPN)',
@@ -314,6 +331,15 @@ const T = {
     footer: 'Only DNS requests pass through the VPN; game traffic goes directly and is not slowed down.',
     pingIs: 'Ping',
     vpnSec: 'VPN',
+    ccTitle: 'DNS server country',
+    ccAll: 'All', ccTR: '🇹🇷 Turkey', ccAE: '🇦🇪 UAE (Dubai)', ccGL: '🌍 Global', ccIR: '🇮🇷 Iran',
+    ccHint: 'For gaming a server close to the game server is better. The auto test keeps only servers that answer.',
+    menuHome: 'Home', menuTitle: 'Menu',
+    openInClient: 'Open in a client app',
+    v2Note: 'The V2Ray (Xray) engine is built into this app. If it is missing from the APK the config opens in an installed client. Only the first link is used.',
+    extNote: 'This opens the config in an app you have installed (v2rayNG, Hiddify, OpenVPN Connect and similar). The connection engine is not inside this APK.',
+    extShared: 'Share menu opened; pick your client app.',
+    extFail: 'Could not open the client.',
     wg: 'WireGuard',
     wgSub: 'Connect with a WireGuard config file',
     ovpn: 'OpenVPN',
@@ -411,6 +437,171 @@ const isV6 = (x) =>
   x.split(':').length >= 3 &&
   x.split(':').length <= 8;
 
+/* ------------------------------------------------------------------ */
+/*  V2Ray: share link / JSON  ->  Xray config (TUN inbound)            */
+/* ------------------------------------------------------------------ */
+const b64decode = (str) => {
+  let b = String(str).trim().replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  let bin = '';
+  if (typeof atob === 'function') {
+    bin = atob(b);
+  } else {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let bits = 0;
+    let acc = 0;
+    for (const ch of b.replace(/=+$/, '')) {
+      acc = (acc << 6) | chars.indexOf(ch);
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        bin += String.fromCharCode((acc >> bits) & 255);
+        acc &= (1 << bits) - 1;
+      }
+    }
+  }
+  try {
+    return decodeURIComponent(bin.split('').map((c) => `%${`00${c.charCodeAt(0).toString(16)}`.slice(-2)}`).join(''));
+  } catch (e) {
+    return bin;
+  }
+};
+
+const parseQuery = (q) => {
+  const o = {};
+  String(q || '').split('&').forEach((kv) => {
+    if (!kv) return;
+    const i = kv.indexOf('=');
+    const k = i < 0 ? kv : kv.slice(0, i);
+    const v = i < 0 ? '' : kv.slice(i + 1);
+    try { o[decodeURIComponent(k)] = decodeURIComponent(v); } catch (e) { o[k] = v; }
+  });
+  return o;
+};
+
+const xrayStream = (net, sec, o) => {
+  const network = net === 'h2' ? 'http' : (net || 'tcp');
+  const st = { network, security: sec && sec !== 'none' ? sec : 'none' };
+  if (st.security === 'tls') {
+    st.tlsSettings = {
+      serverName: o.sni || o.host || o.addr,
+      fingerprint: o.fp || 'chrome',
+      alpn: o.alpn ? String(o.alpn).split(',') : undefined,
+    };
+  } else if (st.security === 'reality') {
+    st.realitySettings = {
+      serverName: o.sni || '',
+      fingerprint: o.fp || 'chrome',
+      publicKey: o.pbk || '',
+      shortId: o.sid || '',
+      spiderX: o.spx || '',
+    };
+  }
+  const path = o.path || '/';
+  if (network === 'ws') {
+    st.wsSettings = { path, headers: o.host ? { Host: o.host } : undefined };
+  } else if (network === 'grpc') {
+    st.grpcSettings = { serviceName: o.serviceName || o.path || '', multiMode: o.mode === 'multi' };
+  } else if (network === 'httpupgrade') {
+    st.httpupgradeSettings = { path, host: o.host || undefined };
+  } else if (network === 'xhttp') {
+    st.xhttpSettings = { path, host: o.host || undefined, mode: o.mode || 'auto' };
+  } else if (network === 'http') {
+    st.httpSettings = { path, host: o.host ? [o.host] : undefined };
+  } else if (network === 'tcp' && (o.headerType === 'http' || o.type === 'http')) {
+    st.tcpSettings = { header: { type: 'http', request: { path: [path], headers: o.host ? { Host: [o.host] } : {} } } };
+  }
+  return st;
+};
+
+const parseShareLink = (link) => {
+  if (/^vmess:\/\//i.test(link)) {
+    const j = JSON.parse(b64decode(link.slice(8).split('#')[0]));
+    return {
+      tag: 'proxy',
+      protocol: 'vmess',
+      settings: { vnext: [{ address: j.add, port: Number(j.port), users: [{ id: j.id, alterId: Number(j.aid) || 0, security: j.scy || 'auto', level: 0 }] }] },
+      streamSettings: xrayStream(j.net || 'tcp', j.tls === 'tls' ? 'tls' : 'none', {
+        addr: j.add, sni: j.sni, host: j.host, path: j.path, alpn: j.alpn, fp: j.fp, headerType: j.type, serviceName: j.path,
+      }),
+    };
+  }
+  let text = link;
+  let name = '';
+  const hash = text.indexOf('#');
+  if (hash >= 0) { name = text.slice(hash + 1); text = text.slice(0, hash); }
+  // old shadowsocks form: ss://BASE64(method:password@host:port)
+  if (/^ss:\/\//i.test(text) && !text.includes('@')) {
+    text = `ss://${b64decode(text.slice(5))}`;
+  }
+  const m = /^([a-z0-9]+):\/\/(?:([^@/?#]*)@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?[^?#]*(?:\?(.*))?$/i.exec(text);
+  if (!m) throw new Error('bad link');
+  const proto = m[1].toLowerCase();
+  const user = m[2] || '';
+  const host = m[3].replace(/^\[|\]$/g, '');
+  const port = Number(m[4]) || 443;
+  const q = parseQuery(m[5]);
+  const o = { ...q, addr: host };
+  if (proto === 'vless') {
+    return {
+      tag: 'proxy',
+      protocol: 'vless',
+      settings: { vnext: [{ address: host, port, users: [{ id: decodeURIComponent(user), encryption: q.encryption || 'none', flow: q.flow || undefined, level: 0 }] }] },
+      streamSettings: xrayStream(q.type || 'tcp', q.security, o),
+    };
+  }
+  if (proto === 'trojan') {
+    return {
+      tag: 'proxy',
+      protocol: 'trojan',
+      settings: { servers: [{ address: host, port, password: decodeURIComponent(user), level: 0 }] },
+      streamSettings: xrayStream(q.type || 'tcp', q.security || 'tls', o),
+    };
+  }
+  if (proto === 'ss') {
+    let cred = user;
+    if (!cred.includes(':')) {
+      try { cred = b64decode(user); } catch (e) { cred = decodeURIComponent(user); }
+    }
+    if (!cred.includes(':')) cred = decodeURIComponent(user);
+    const i = cred.indexOf(':');
+    return {
+      tag: 'proxy',
+      protocol: 'shadowsocks',
+      settings: { servers: [{ address: host, port, method: cred.slice(0, i), password: cred.slice(i + 1), level: 0 }] },
+      streamSettings: { network: 'tcp' },
+    };
+  }
+  throw new Error(`unsupported ${proto} ${name}`);
+};
+
+const PRIVATE_NETS = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8', '169.254.0.0/16', 'fc00::/7'];
+
+const buildXrayConfig = (text) => {
+  const raw = String(text).trim();
+  let cfg;
+  if (raw.startsWith('{')) {
+    cfg = JSON.parse(raw);
+  } else {
+    const out = parseShareLink(raw.split(/\s+/)[0]);
+    cfg = {
+      log: { loglevel: 'warning' },
+      dns: { servers: ['1.1.1.1', '8.8.8.8'] },
+      outbounds: [out, { tag: 'direct', protocol: 'freedom' }, { tag: 'block', protocol: 'blackhole' }],
+      routing: { domainStrategy: 'AsIs', rules: [{ type: 'field', ip: PRIVATE_NETS, outboundTag: 'direct' }] },
+    };
+  }
+  // the VPN hands its TUN device to Xray through this inbound
+  cfg.inbounds = [{
+    tag: 'tun-in',
+    port: 0,
+    protocol: 'tun',
+    settings: { name: 'xray0', MTU: 1500, userLevel: 0 },
+    sniffing: { enabled: true, destOverride: ['http', 'tls'] },
+  }];
+  return JSON.stringify(cfg);
+};
+
 const toFa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
 const cleanDomain = (x) => {
@@ -481,11 +672,12 @@ const measurePing = async (host, domain) => {
   return Math.max(1, Math.round(vals[Math.floor(vals.length / 2)]));
 };
 
-const scanGame = async (game) => {
+const scanGame = async (game, cc) => {
   const doms = game.domains && game.domains.length ? game.domains : ['google.com'];
-  let res = await Promise.all(DNS_LIST.map(async (c) => ({ c, ms: await scoreDns(c, doms) })));
+  const pool = dnsPool(cc);
+  let res = await Promise.all(pool.map(async (c) => ({ c, ms: await scoreDns(c, doms) })));
   if (!res.some((r) => r.ms >= 0)) {
-    res = await Promise.all(DNS_LIST.map(async (c) => ({ c, ms: await scoreDns(c, ['google.com']) })));
+    res = await Promise.all(pool.map(async (c) => ({ c, ms: await scoreDns(c, ['google.com']) })));
   }
   return res.filter((r) => r.ms >= 0).sort((x, y) => x.ms - y.ms);
 };
@@ -529,33 +721,7 @@ function Logo() {
   );
 }
 
-const RING_N = 64;
 const RING_SIZE = 184;
-const RING_R = 85;
-const DOT = 7;
-
-const makeRing = (from, to) => {
-  const out = [];
-  for (let i = 0; i < RING_N; i += 1) {
-    const th = (i / RING_N) * Math.PI * 2;
-    const t = (1 + Math.cos(th + Math.PI / 4)) / 2;
-    out.push(
-      <View
-        key={i}
-        style={{
-          position: 'absolute',
-          left: RING_SIZE / 2 + RING_R * Math.cos(th) - DOT / 2,
-          top: RING_SIZE / 2 + RING_R * Math.sin(th) - DOT / 2,
-          width: DOT,
-          height: DOT,
-          borderRadius: DOT,
-          backgroundColor: mix(from, to, t),
-        }}
-      />
-    );
-  }
-  return out;
-};
 
 /* fade + slide in (used for screens and the add box) */
 function Appear({ children, style, dy = 10, duration = 260 }) {
@@ -631,7 +797,7 @@ function Glyph({ color }) {
   );
 }
 
-function PowerButton({ on, busy, onPress }) {
+const PowerButton = React.memo(function PowerButton({ on, busy, onPress }) {
   const { C, s } = useTheme();
   const pulse = useRef(new Animated.Value(0)).current;
   const spin = useRef(new Animated.Value(0)).current;
@@ -640,6 +806,9 @@ function PowerButton({ on, busy, onPress }) {
   const pop = useRef(new Animated.Value(1)).current;
   const shat = useRef(new Animated.Value(0)).current;
   const first = useRef(true);
+  const [burst, setBurst] = useState(false);
+  const burstTimer = useRef(null);
+  useEffect(() => () => { if (burstTimer.current) clearTimeout(burstTimer.current); }, []);
 
   // every animation runs on the native thread -> follows the screen's refresh rate (90/120 Hz)
   useEffect(() => {
@@ -666,6 +835,9 @@ function PowerButton({ on, busy, onPress }) {
     Animated.timing(act, { toValue: on ? 1 : 0, duration: 520, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     if (first.current) { first.current = false; return; }
     if (on) {
+      setBurst(true);
+      if (burstTimer.current) clearTimeout(burstTimer.current);
+      burstTimer.current = setTimeout(() => setBurst(false), 1100);
       shat.setValue(0);
       Animated.timing(shat, { toValue: 1, duration: 950, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
       Animated.sequence([
@@ -675,23 +847,30 @@ function PowerButton({ on, busy, onPress }) {
     }
   }, [on, act, pop, shat]);
 
-  const ringIdle = useMemo(() => makeRing(ORANGE.purple, ORANGE.blue), []);
-  const ringOn = useMemo(() => makeRing(GREEN.teal, GREEN.green), []);
-
-  const inv = Animated.subtract(1, act);
-  const haloOp = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.05, 0.2] });
-  const haloScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.05] });
-  const deg = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
-  const glassOp = act.interpolate({ inputRange: [0, 0.12, 1], outputRange: [1, 0, 0] });
+  // derived animated values are built once (not on every render)
+  const { inv, haloOp, haloScale, deg, glassOp } = useMemo(() => ({
+    inv: Animated.subtract(1, act),
+    haloOp: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.05, 0.2] }),
+    haloScale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1.05] }),
+    deg: spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }),
+    glassOp: act.interpolate({ inputRange: [0, 0.12, 1], outputRange: [1, 0, 0] }),
+  }), [act, pulse, spin]);
+  const haloIdleOp = useMemo(() => Animated.multiply(haloOp, inv), [haloOp, inv]);
+  const haloOnOp = useMemo(() => Animated.multiply(haloOp, act), [haloOp, act]);
+  const discScale = useMemo(() => Animated.multiply(press, pop), [press, pop]);
 
   return (
     <View style={s.hero}>
-      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid shouldRasterizeIOS style={[s.halo, { backgroundColor: ORANGE.blue, opacity: Animated.multiply(haloOp, inv), transform: [{ scale: haloScale }] }]} />
-      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid shouldRasterizeIOS style={[s.halo, { backgroundColor: GREEN.green, opacity: Animated.multiply(haloOp, act), transform: [{ scale: haloScale }] }]} />
+      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid shouldRasterizeIOS style={[s.halo, { backgroundColor: ORANGE.blue, opacity: haloIdleOp, transform: [{ scale: haloScale }] }]} />
+      <Animated.View pointerEvents="none" renderToHardwareTextureAndroid shouldRasterizeIOS style={[s.halo, { backgroundColor: GREEN.green, opacity: haloOnOp, transform: [{ scale: haloScale }] }]} />
 
       <Animated.View pointerEvents="none" renderToHardwareTextureAndroid shouldRasterizeIOS style={[s.ringBox, { transform: [{ rotate: deg }] }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: inv }]}>{ringIdle}</Animated.View>
-        <Animated.View style={[StyleSheet.absoluteFill, { opacity: act }]}>{ringOn}</Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: inv }]}>
+          <View style={[s.ringArc, { borderTopColor: ORANGE.blue, borderRightColor: ORANGE.purple, borderBottomColor: 'rgba(255,77,94,0.10)', borderLeftColor: 'rgba(225,29,46,0.40)' }]} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: act }]}>
+          <View style={[s.ringArc, { borderTopColor: GREEN.green, borderRightColor: GREEN.teal, borderBottomColor: 'rgba(0,229,160,0.10)', borderLeftColor: 'rgba(47,155,255,0.40)' }]} />
+        </Animated.View>
       </Animated.View>
 
       <View pointerEvents="none" style={s.thinRing} />
@@ -702,7 +881,7 @@ function PowerButton({ on, busy, onPress }) {
         onPressIn={() => Animated.spring(press, { toValue: 0.94, speed: 40, bounciness: 0, useNativeDriver: true }).start()}
         onPressOut={() => Animated.spring(press, { toValue: 1, speed: 18, bounciness: 9, useNativeDriver: true }).start()}
       >
-        <Animated.View style={[s.disc, { transform: [{ scale: Animated.multiply(press, pop) }] }]}>
+        <Animated.View style={[s.disc, { transform: [{ scale: discScale }] }]}>
           {/* dark-green disc with soft green glow layers */}
           <View style={[s.inner, { width: 128, height: 128, borderRadius: 64, backgroundColor: `rgba(${ORANGE.rgb},0.07)` }]} />
           <View style={[s.inner, { width: 98, height: 98, borderRadius: 49, backgroundColor: `rgba(${ORANGE.rgb},0.10)` }]} />
@@ -726,6 +905,7 @@ function PowerButton({ on, busy, onPress }) {
         </Animated.View>
       </Pressable>
 
+      {burst && (<>
       <Animated.View
         pointerEvents="none"
         style={{
@@ -796,9 +976,10 @@ function PowerButton({ on, busy, onPress }) {
           />
         );
       })}
+      </>)}
     </View>
   );
-}
+});
 
 function Row({ fa, icon, title, sub, onPress, right, last }) {
   const { C, s } = useTheme();
@@ -893,6 +1074,9 @@ export default function App() {
   const [wgCfg, setWgCfg] = useState('');
   const [wgList, setWgList] = useState([]); // [{ id, name, cfg }]
   const [wgSel, setWgSel] = useState('');
+  const [dnsCc, setDnsCc] = useState('all');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuAnim = useRef(new Animated.Value(0)).current;
   const [ovpnCfg, setOvpnCfg] = useState('');
   const [v2Cfg, setV2Cfg] = useState('');
   const [vpnType, setVpnType] = useState('wg'); // wg | ovpn | v2
@@ -912,6 +1096,8 @@ export default function App() {
 
   const autoDone = useRef(false);
   const connectRef = useRef(null);
+  const powerRef = useRef(null);
+  const stablePower = useCallback(() => { if (powerRef.current) powerRef.current(); }, []);
 
   const theme = useMemo(() => { const P = on ? GREEN : ORANGE; return { C: P, s: makeStyles(P) }; }, [on]);
   const { C, s } = theme;
@@ -943,11 +1129,12 @@ export default function App() {
             if (typeof p.wgCfg === 'string') setWgCfg(p.wgCfg);
             if (Array.isArray(p.wgList)) setWgList(p.wgList.filter((x) => x && x.id && typeof x.cfg === 'string'));
             if (typeof p.wgSel === 'string') setWgSel(p.wgSel);
+            if (CC_KEYS.includes(p.dnsCc)) setDnsCc(p.dnsCc);
             if (typeof p.ovpnCfg === 'string') setOvpnCfg(p.ovpnCfg);
             if (typeof p.v2Cfg === 'string') setV2Cfg(p.v2Cfg);
             if (typeof p.shizuku === 'boolean') setShizuku(p.shizuku);
             if (p.pubg && Array.isArray(p.pubg.cam) && p.pubg.cam.length === 7 && Array.isArray(p.pubg.ads) && Array.isArray(p.pubg.gyro)) setPubg(p.pubg);
-            if (['dns', 'wg'].includes(p.connType)) setConnType(p.connType);
+            if (['dns', 'wg', 'ovpn', 'v2'].includes(p.connType)) setConnType(p.connType);
             if (p.phone && p.phone.cls) setPhone(p.phone);
             if (p.deviceId) id = p.deviceId;
           }
@@ -966,8 +1153,8 @@ export default function App() {
   /* save settings */
   useEffect(() => {
     if (!loaded || !DnsVpn) return;
-    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone }));
-  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone]);
+    DnsVpn.savePrefs(JSON.stringify({ lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, dnsCc, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone }));
+  }, [loaded, lang, autoConnect, games, gameId, mode, v4a, v4b, v6a, v6b, useV6, preset, deviceId, wgCfg, wgList, wgSel, dnsCc, ovpnCfg, v2Cfg, shizuku, pubg, connType, phone]);
 
   /* ping is only shown while connected */
   useEffect(() => { if (!on) setPingMs(null); }, [on]);
@@ -979,9 +1166,21 @@ export default function App() {
     Animated.timing(flash, { toValue: 0, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [on, flash]);
 
+  const openMenu = () => {
+    setMenuOpen(true);
+    Animated.timing(menuAnim, { toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  };
+  const closeMenu = (after) => {
+    Animated.timing(menuAnim, { toValue: 0, duration: 190, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => {
+      setMenuOpen(false);
+      if (typeof after === 'function') after();
+    });
+  };
+
   /* Android back button */
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (menuOpen) { closeMenu(); return true; }
       if (scanOpen) { setScanOpen(false); return true; }
       if (screen !== 'home') {
         setScreen(screen === 'custom' ? 'settings' : 'home');
@@ -990,7 +1189,7 @@ export default function App() {
       return false;
     });
     return () => sub.remove();
-  }, [screen, scanOpen]);
+  }, [screen, scanOpen, menuOpen]);
 
   /* auto connect when the app opens */
   useEffect(() => {
@@ -1030,7 +1229,7 @@ export default function App() {
         const pr = DNS_LIST.find((p) => p.v4[0] === list[0]);
         dotHost = (pr && pr.dot) || null;
       } else {
-        const res = await scanGame(g);
+        const res = await scanGame(g, dnsCc);
         if (!res.length) throw new Error(t.noServer);
         const best = res[0];
         list = [...best.c.v4, ...(useV6 ? best.c.v6.filter(isV6) : [])];
@@ -1067,6 +1266,20 @@ export default function App() {
   const getCfg = (type) => (type === 'wg' ? wgCfg : type === 'ovpn' ? ovpnCfg : v2Cfg);
   const setCfgFor = (type, v) => (type === 'wg' ? setWgCfg : type === 'ovpn' ? setOvpnCfg : setV2Cfg)(v);
 
+  // OpenVPN / V2Ray: hand the config to a client app installed on the phone
+  const launchExternal = async (type, cfg) => {
+    try {
+      const first = cfg.split(/\s+/)[0];
+      if (type === 'v2' && /^(vmess|vless|trojan|ss):\/\//i.test(first)) {
+        try { await Linking.openURL(first); return; } catch (e) {}
+      }
+      await Share.share({ message: cfg });
+      setVpnErr(t.extShared);
+    } catch (e) {
+      setVpnErr(t.extFail);
+    }
+  };
+
   const connectVpn = async (type) => {
     const cfg = getCfg(type).trim();
     setVpnErr('');
@@ -1080,7 +1293,16 @@ export default function App() {
       fail(type === 'wg' ? t.wgInvalid : type === 'ovpn' ? t.ovpnInvalid : t.v2Invalid);
       return;
     }
-    const fn = DnsVpn && (type === 'wg' ? DnsVpn.startWireGuard : type === 'ovpn' ? DnsVpn.startOpenVpn : DnsVpn.startV2Ray);
+    if (type === 'ovpn') { await launchExternal(type, cfg); return; }
+    let fn = DnsVpn && DnsVpn.startWireGuard;
+    let payload = cfg;
+    if (type === 'v2') {
+      let hasEngine = false;
+      try { hasEngine = !!(DnsVpn && DnsVpn.startV2Ray && DnsVpn.v2rayAvailable && (await DnsVpn.v2rayAvailable())); } catch (e) {}
+      if (!hasEngine) { await launchExternal(type, cfg); return; }
+      try { payload = buildXrayConfig(cfg); } catch (e) { fail(t.v2Invalid); return; }
+      fn = DnsVpn.startV2Ray;
+    }
     if (!fn) { fail(DnsVpn ? t.vpnNoNative : t.noModule); return; }
     setBusy(true);
     setConnType(type);
@@ -1092,7 +1314,7 @@ export default function App() {
         shizukuOn.current = false;
       }
       if (on) { try { await DnsVpn.stop(); } catch (e) {} }
-      await fn.call(DnsVpn, cfg);
+      await fn.call(DnsVpn, payload);
       await new Promise((r) => setTimeout(r, 800));
       const running = await DnsVpn.isRunning();
       setOn(running);
@@ -1199,6 +1421,8 @@ export default function App() {
     connectVpn(connType);
   };
 
+  powerRef.current = onPower;
+
   const pickGame = (id) => {
     if (busy || editing) return;
     setGameId(id);
@@ -1253,7 +1477,7 @@ export default function App() {
     setTesting(true);
     const doms = game.domains && game.domains.length ? game.domains : ['google.com'];
     const out = {};
-    await Promise.all(DNS_LIST.map(async (c) => { out[c.id] = await scoreDns(c, doms); }));
+    await Promise.all(dnsPool(dnsCc).map(async (c) => { out[c.id] = await scoreDns(c, doms); }));
     setPings(out);
     setTesting(false);
   };
@@ -1297,13 +1521,13 @@ export default function App() {
     return (
       <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={[s.topbar, { flexDirection: fa ? 'row' : 'row-reverse' }]}>
-          <TouchableOpacity style={s.gear} onPress={() => setScreen('settings')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Text style={s.gearTxt}>⚙</Text>
+          <TouchableOpacity style={s.menuBtn} onPress={openMenu} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <Text style={s.gearTxt}>☰</Text>
           </TouchableOpacity>
           <Logo />
         </View>
 
-        <PowerButton on={on} busy={busy} onPress={onPower} />
+        <PowerButton on={on} busy={busy} onPress={stablePower} />
 
         <View style={[s.statusPill, {
           borderColor: status === 'ok' ? `rgba(${C.rgb},0.4)` : status === 'fail' ? 'rgba(255,77,106,0.4)' : 'transparent',
@@ -1319,9 +1543,9 @@ export default function App() {
         {/* connection type */}
         <View style={[s.card, { marginTop: 12, padding: 6 }]}>
           <View style={[s.seg, { flexDirection: rowDir }]}>
-            {[['dns', 'DNS'], ['wg', 'WireGuard']].map(([k, label]) => (
+            {[['dns', 'DNS'], ['wg', 'WireGuard'], ['ovpn', 'OpenVPN'], ['v2', 'V2Ray']].map(([k, label]) => (
               <TouchableOpacity key={k} activeOpacity={0.8} style={[s.segBtn, connType === k && s.segOn]} onPress={() => { if (!busy) setConnType(k); }}>
-                <Text style={[s.segTxt, { fontSize: 12.5 }, connType === k && { color: '#fff' }]}>{label}</Text>
+                <Text style={[s.segTxt, { fontSize: 11.5 }, connType === k && { color: '#fff' }]} numberOfLines={1}>{label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -1340,11 +1564,19 @@ export default function App() {
               <Text style={[s.segTxt, mode === 'custom' && { color: '#fff' }]}>{`🎯  ${t.modeChoose}`}</Text>
             </TouchableOpacity>
           </View>
+          <Text style={[s.cardHead, { textAlign: ta, marginTop: 10 }]}>{t.ccTitle}</Text>
+          <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 4 }]}>
+                {CC_KEYS.map((k) => (
+                  <TouchableOpacity key={k} activeOpacity={0.8} onPress={() => setDnsCc(k)} style={[s.chip, dnsCc === k && s.chipOn]}>
+                    <Text style={[s.chipTxt, dnsCc === k && { color: '#fff' }]}>{t[k === 'all' ? 'ccAll' : `cc${k}`]}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
           <Text style={[s.note, { textAlign: ta }]}>{mode === 'auto' ? t.autoHint : t.chooseHint}</Text>
           {mode === 'custom' && (
             <Appear dy={-6}>
               <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 10 }]}>
-                {DNS_LIST.map((p) => {
+                {dnsPool(dnsCc).map((p) => {
                   const sel = preset === p.id;
                   const ms = pings[p.id];
                   const hasMs = ms !== undefined && ms >= 0;
@@ -1503,7 +1735,9 @@ export default function App() {
 
       <Text style={[s.secTitle, { textAlign: ta }]}>{t.vpnSec}</Text>
       <View style={s.card}>
-        <Row fa={fa} icon="🛡" title={t.wg} sub={t.wgSub} onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); }} last />
+        <Row fa={fa} icon="🛡" title={t.wg} sub={t.wgSub} onPress={() => { setVpnType('wg'); setVpnErr(''); setScreen('vpn'); }} />
+        <Row fa={fa} icon="🔐" title={t.ovpn} sub={t.ovpnSub} onPress={() => { setVpnType('ovpn'); setVpnErr(''); setScreen('vpn'); }} />
+        <Row fa={fa} icon="⚡" title={t.v2ray} sub={t.v2raySub} onPress={() => { setVpnType('v2'); setVpnErr(''); setScreen('vpn'); }} last />
       </View>
 
       <Text style={[s.secTitle, { textAlign: ta }]}>{t.language}</Text>
@@ -1551,9 +1785,17 @@ export default function App() {
     <ScrollView contentContainerStyle={[s.scroll, { paddingTop: topPad }]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       <Header fa={fa} title={t.customTitle} onBack={() => setScreen('settings')} />
 
+      <Text style={[s.secTitle, { textAlign: ta }]}>{t.ccTitle}</Text>
+      <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start', marginTop: 0 }]}>
+                {CC_KEYS.map((k) => (
+                  <TouchableOpacity key={k} activeOpacity={0.8} onPress={() => setDnsCc(k)} style={[s.chip, dnsCc === k && s.chipOn]}>
+                    <Text style={[s.chipTxt, dnsCc === k && { color: '#fff' }]}>{t[k === 'all' ? 'ccAll' : `cc${k}`]}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
       <Text style={[s.secTitle, { textAlign: ta }]}>{t.presets}</Text>
       <View style={[s.chips, { justifyContent: fa ? 'flex-end' : 'flex-start' }]}>
-        {DNS_LIST.map((p) => {
+        {dnsPool(dnsCc).map((p) => {
           const sel = preset === p.id;
           return (
             <TouchableOpacity key={p.id} activeOpacity={0.8} onPress={() => applyPreset(p)} style={[s.chip, sel && s.chipOn]}>
@@ -1689,9 +1931,9 @@ export default function App() {
           />
           {!!vpnErr && <Text style={[s.err, { textAlign: ta }]}>{vpnErr}</Text>}
         </View>
-        <Text style={[s.note, { textAlign: ta, marginTop: 10 }]}>{t.cfgNote}</Text>
+        <Text style={[s.note, { textAlign: ta, marginTop: 10 }]}>{vpnType === 'wg' ? t.cfgNote : vpnType === 'v2' ? t.v2Note : t.extNote}</Text>
         <TouchableOpacity disabled={busy} activeOpacity={0.8} onPress={() => connectVpn(vpnType)} style={[s.btn, s.btnOn, { marginTop: 14, opacity: busy ? 0.5 : 1 }]}>
-          <Text style={[s.btnTxt, { color: '#fff' }]}>{busy ? t.connecting : t.connectVpn}</Text>
+          <Text style={[s.btnTxt, { color: '#fff' }]}>{busy ? t.connecting : vpnType === 'ovpn' ? t.openInClient : t.connectVpn}</Text>
         </TouchableOpacity>
       </ScrollView>
     );
@@ -1797,6 +2039,40 @@ export default function App() {
     );
   };
 
+  const renderDrawer = () => {
+    if (!menuOpen) return null;
+    const go = (scr, fn) => closeMenu(() => { if (fn) fn(); setScreen(scr); });
+    const vpnGo = (type) => go('vpn', () => { setVpnType(type); setVpnErr(''); });
+    const dx = menuAnim.interpolate({ inputRange: [0, 1], outputRange: [fa ? 300 : -300, 0] });
+    return (
+      <View style={StyleSheet.absoluteFill}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.6)', opacity: menuAnim }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => closeMenu()} />
+        </Animated.View>
+        <Animated.View style={[s.drawer, fa ? { right: 0, borderLeftWidth: 1 } : { left: 0, borderRightWidth: 1 }, { transform: [{ translateX: dx }] }]}>
+          <View style={{ paddingHorizontal: 8, paddingBottom: 10 }}><Logo /></View>
+          <ScrollView showsVerticalScrollIndicator={false}>
+            <View style={s.card}>
+              <Row fa={fa} icon="🏠" title={t.menuHome} onPress={() => go('home')} />
+              <Row fa={fa} icon="🌐" title={t.customDns} onPress={() => go('custom')} />
+              <Row fa={fa} icon="🎯" title={t.pubgTitle} onPress={() => go('pubg')} last />
+            </View>
+            <Text style={[s.secTitle, { textAlign: ta, marginTop: 14 }]}>{t.vpnSec}</Text>
+            <View style={s.card}>
+              <Row fa={fa} icon="🛡" title="WireGuard" onPress={() => vpnGo('wg')} />
+              <Row fa={fa} icon="🔐" title="OpenVPN" onPress={() => vpnGo('ovpn')} />
+              <Row fa={fa} icon="⚡" title="V2Ray" onPress={() => vpnGo('v2')} last />
+            </View>
+            <View style={[s.card, { marginTop: 14 }]}>
+              <Row fa={fa} icon="⚙" title={t.settings} onPress={() => go('settings')} />
+              <Row fa={fa} icon="✈" title={t.channel} onPress={() => closeMenu(openChannel)} last />
+            </View>
+          </ScrollView>
+        </Animated.View>
+      </View>
+    );
+  };
+
   return (
     <ThemeCtx.Provider value={theme}>
     <View style={s.root}>
@@ -1810,6 +2086,7 @@ export default function App() {
         {screen === 'vpn' && renderVpn()}
         {screen === 'pubg' && renderPubg()}
       </Appear>
+      {renderDrawer()}
     </View>
     </ThemeCtx.Provider>
   );
@@ -1825,9 +2102,12 @@ const makeStyles = (C) => StyleSheet.create({
 
   topbar: { alignItems: 'center', justifyContent: 'space-between', height: 42 },
   gear: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  gearTxt: { color: C.mute, fontSize: 23, lineHeight: 28 },
+  menuBtn: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: `rgba(${C.cardRgb},0.85)`, borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  drawer: { position: 'absolute', top: 0, bottom: 0, width: 290, backgroundColor: C.bg, borderColor: C.line, paddingTop: (Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 44) + 12, paddingHorizontal: 12 },
+  ringArc: { width: RING_SIZE, height: RING_SIZE, borderRadius: RING_SIZE / 2, borderWidth: 5 },
+  gearTxt: { color: C.text, fontSize: 21, lineHeight: 26 },
   logoWrap: { flexDirection: 'row', alignItems: 'center' },
-  logoBox: { width: 27, height: 27, borderRadius: 8, backgroundColor: C.btn, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.logoBorder, overflow: 'hidden' },
+  logoBox: { width: 30, height: 30, borderRadius: 10, backgroundColor: C.btn, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.logoBorder, overflow: 'hidden' },
   logoLetter: { color: '#fff', fontSize: 18, fontWeight: '900', lineHeight: 22 },
   logoBar: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 4, backgroundColor: C.purple },
   logoText: { color: C.text, fontSize: 16.5, fontWeight: '800', marginLeft: 9, letterSpacing: 0.4 },
@@ -1843,10 +2123,10 @@ const makeStyles = (C) => StyleSheet.create({
   pwrBar: { position: 'absolute', left: 25.5, top: 0, width: 5, height: 27, borderRadius: 3 },
 
   status: { fontSize: 17, fontWeight: '800', textAlign: 'center', lineHeight: 26 },
-  statusPill: { alignSelf: 'center', paddingHorizontal: 18, paddingVertical: 3, borderRadius: 18, borderWidth: 1 },
+  statusPill: { alignSelf: 'center', paddingHorizontal: 22, paddingVertical: 5, borderRadius: 22, borderWidth: 1 },
   statusSub: { color: C.mute, fontSize: 12.5, textAlign: 'center', lineHeight: 20, marginTop: 4, paddingHorizontal: 10 },
 
-  card: { backgroundColor: `rgba(${C.cardRgb},0.58)`, borderWidth: 1, borderColor: 'rgba(255,255,255,0.09)', borderTopColor: 'rgba(255,255,255,0.20)', borderRadius: 20, overflow: 'hidden' },
+  card: { backgroundColor: `rgba(${C.cardRgb},0.72)`, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)', borderTopColor: 'rgba(255,255,255,0.22)', borderRadius: 26, overflow: 'hidden' },
   cardHead: { color: C.mute, fontSize: 13, lineHeight: 22 },
   headRow: { alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   secTitle: { color: C.mute, fontSize: 13, marginTop: 20, marginBottom: 8, paddingHorizontal: 6, lineHeight: 22 },
@@ -1855,7 +2135,7 @@ const makeStyles = (C) => StyleSheet.create({
   footer: { color: C.footer, fontSize: 11.5, lineHeight: 19, marginTop: 14, paddingHorizontal: 6 },
 
   row: { alignItems: 'center', paddingHorizontal: 14, paddingVertical: 11 },
-  iconBox: { width: 38, height: 38, borderRadius: 11, backgroundColor: C.iconBg, alignItems: 'center', justifyContent: 'center' },
+  iconBox: { width: 40, height: 40, borderRadius: 14, backgroundColor: C.iconBg, alignItems: 'center', justifyContent: 'center' },
   iconTxt: { fontSize: 18, color: C.iconFg, lineHeight: 24 },
   rowTitle: { color: C.text, fontSize: 15.5, fontWeight: '600', lineHeight: 24 },
   rowSub: { color: C.mute, fontSize: 12.5, lineHeight: 20 },
@@ -1867,8 +2147,8 @@ const makeStyles = (C) => StyleSheet.create({
   backBtn: { position: 'absolute', top: 3, width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   backTxt: { color: C.blue, fontSize: 36, lineHeight: 40 },
 
-  seg: { backgroundColor: C.seg, borderRadius: 14, padding: 3 },
-  segBtn: { flex: 1, height: 42, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  seg: { backgroundColor: C.seg, borderRadius: 18, padding: 4 },
+  segBtn: { flex: 1, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   segOn: { backgroundColor: C.btn },
   segTxt: { color: C.mute, fontSize: 15, fontWeight: '700', lineHeight: 22 },
 
@@ -1899,12 +2179,12 @@ const makeStyles = (C) => StyleSheet.create({
   barFill: { height: 4, borderRadius: 2 },
 
   chips: { flexDirection: 'row', flexWrap: 'wrap' },
-  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6, marginLeft: 7, marginBottom: 7 },
+  chip: { borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, borderRadius: 20, paddingHorizontal: 14, paddingVertical: 7, marginLeft: 7, marginBottom: 7 },
   chipOn: { backgroundColor: C.btn, borderColor: C.btn },
   chipTxt: { color: C.text, fontWeight: '700', fontSize: 13, lineHeight: 20 },
   fieldLabel: { color: C.mute, fontSize: 11.5, marginBottom: 4 },
   input: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 11, color: C.text, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13.5, textAlign: 'left' },
-  btn: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingVertical: 11, alignItems: 'center' },
+  btn: { backgroundColor: C.panel2, borderWidth: 1, borderColor: C.line, borderRadius: 18, paddingVertical: 13, alignItems: 'center' },
   btnOn: { backgroundColor: C.btn, borderColor: C.btn },
   btnTxt: { color: C.text, fontWeight: '800', fontSize: 14, lineHeight: 20 },
 
