@@ -20,7 +20,7 @@ jobs:
         run: |
           mkdir -p app/plugins app/native-android
           cp App.js apply.js app/
-          cp withDnsVpn.js withWireGuard.js app/plugins/
+          cp withDnsVpn.js withWireGuard.js withV2Ray.js app/plugins/
           cp *.kt app/native-android/
       - name: Add file picker
         working-directory: app
@@ -30,6 +30,16 @@ jobs:
         run: |
           node apply.js
           npx expo prebuild --platform android
+      - name: Download V2Ray core (Xray AAR)
+        continue-on-error: true
+        run: |
+          mkdir -p app/android/app/libs
+          url=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/2dust/AndroidLibXrayLite/releases/latest | grep -o '"browser_download_url": *"[^"]*\.aar"' | head -1 | sed 's/.*"\(http[^"]*\)"/\1/')
+          echo "AAR url: $url"
+          curl -fsSL -o app/android/app/libs/libv2ray.aar "$url"
+          ls -la app/android/app/libs
+          unzip -p app/android/app/libs/libv2ray.aar classes.jar > /tmp/libv2ray-classes.jar
+          javap -classpath /tmp/libv2ray-classes.jar libv2ray.Libv2ray libv2ray.CoreController libv2ray.CoreCallbackHandler
       - name: Build APK
         working-directory: app/android
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a
